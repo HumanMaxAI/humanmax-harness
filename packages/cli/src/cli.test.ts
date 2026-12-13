@@ -464,3 +464,22 @@ test("a beginner can preview a tool in English without writing files", async () 
   assert.match(preview.stdout, /Next  npm run humanmax -- add tool ticket-update --effect reversible-write/);
   assert.deepEqual(await tree(dest), before);
 });
+
+test("manual changelog notes pass checks and unsafe logs stop add before writes", async () => {
+  const dest = await project();
+  const path = join(dest, "CHANGELOG.md");
+  const notes = "# Changelog\n\n## [Unreleased]\n\n- Improved search.\n";
+  await writeFile(path, notes);
+  const check = run(["generate", "--check"], dest);
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  const args = ["add", "eval", "search"];
+  const preview = run([...args, "--dry-run"], dest);
+  assert.match(preview.stdout, /CHANGELOG.md/);
+  assert.equal(await readFile(path, "utf8"), notes);
+  await unlink(path);
+  assert.notEqual(run(["check"], dest).status, 0);
+  await symlink(join(dest, "README.md"), path);
+  const before = await tree(dest);
+  assert.notEqual(run(args, dest).status, 0);
+  assert.deepEqual(await tree(dest), before);
+});

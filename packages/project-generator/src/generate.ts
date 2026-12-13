@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { FileOwnershipClass } from "@humanmax/contracts";
 import { harnessDependencies, type DependencyMode } from "./dependencies.ts";
+import { readTextInside } from "./safe-fs.ts";
 import { generatedPackFiles } from "./pack-lock.ts";
 
 export const PREVIEW_TEMPLATE = "tool-agent" as const;
@@ -55,12 +56,14 @@ export function generateProject(request: GenerateRequest): GeneratePlan {
     throw new Error("Preview only generates TypeScript");
   }
   const destination = resolve(request.destination);
-  const files = renderFiles(request.name, destination, options, request.dependencyMode ?? "published");
+  const existingLog = request.apply && lstatSync(join(destination, "CHANGELOG.md"), { throwIfNoEntry: false })
+    ? readTextInside(destination, "CHANGELOG.md") : undefined;
+  const files = renderFiles(request.name, destination, options, request.dependencyMode ?? "published", existingLog);
   const plan: GeneratePlan = {
     destination,
     name: request.name,
     options,
-    files,
+    files: existingLog === undefined ? files : files.filter(item => item.path !== "CHANGELOG.md"),
     wrote: false,
   };
 
@@ -75,7 +78,7 @@ export function generateProject(request: GenerateRequest): GeneratePlan {
     );
   }
 
-  writeGeneratedFiles(destination, files);
+  writeGeneratedFiles(destination, plan.files);
   plan.wrote = true;
   return plan;
 }
@@ -96,6 +99,7 @@ function renderFiles(
   destination: string,
   options: CreateOptions,
   dependencyMode: DependencyMode,
+  existingLog?: string,
 ): GenerateFile[] {
   const lockFiles: Record<string, { class: FileOwnershipClass; digest: string }> =
     {};
@@ -104,6 +108,12 @@ function renderFiles(
   const files: GenerateFile[] = [
     file("package.json", "mergeable", packageJson(name, destination, dependencyMode)),
     file("tsconfig.json", "mergeable", tsconfig()),
+    file("CHANGELOG.md", "user-owned", existingLog ?? `# Changelog
+
+## [Unreleased]
+
+- Created the TypeScript starter with a sample order lookup and a refund request that stops for review.
+`),
     file("README.md", "mergeable", readme(name, dependencyMode)),
     file("SECURITY.md", "mergeable", securityMd(name)),
     file("AGENTS.md", "mergeable", agentsMd()),
@@ -293,6 +303,13 @@ Edit \`src/index.ts\` for the example flow. Keep changes outside the marked READ
 Commit \`package-lock.json\`. Run \`npm run build\`, \`npm run typecheck\`, and \`npm test\`.
 Run \`npm run humanmax -- test\` and \`npm run humanmax -- generate --check\` to check the example and generated files.
 
+## Keep a changelog
+
+Record changes that users will notice in [CHANGELOG.md](./CHANGELOG.md) under \`## [Unreleased]\`.
+The CLI lists new tool and eval stubs there. Update the entry when you finish the feature.
+For other changes, add a short note about what changed and who it affects.
+At release time, rename the heading to the version and date, then add a fresh \`## [Unreleased]\` above it.
+
 ## Files to maintain
 
 - \`README.md\`: application purpose, features, entry points, commands, and current limitations.
@@ -397,7 +414,8 @@ Canonical control decisions live in \`.humanmax/\`. This file is a derived view.
 2. When data flows, tool effects, external services, or deployment boundaries change, update SECURITY.md.
 3. Replace starter descriptions with observed application behavior. Do not claim that a feature exists without checking it.
 4. Keep an unconfigured reporting channel explicit. Do not invent a security contact, owner, response SLA, or approval.
-5. Preview tracked document changes and review their receipt updates. Preserve unrelated files and receipt entries.
+5. Update CHANGELOG.md under [Unreleased] in the same change. Edit existing stub entries when you finish a feature. Preserve released versions.
+6. Preview tracked document changes and review their receipt updates. Preserve unrelated files and receipt entries.
 `;
 }
 
@@ -729,6 +747,8 @@ Use the project-pinned \`humanmax\` binary. Do not scrape terminal text.
 5. \`humanmax generate --check --format json\`
 6. \`humanmax test --format json\`
 7. \`humanmax check --format json\`
+
+Keep CHANGELOG.md current under [Unreleased]. Check for an entry from the CLI before adding one.
 
 Never create an approval, exception, production-enforcement claim, or compliance claim. Do not convert FAIL, UNKNOWN, or NEEDS_HUMAN_REVIEW into PASS.
 `;

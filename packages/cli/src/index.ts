@@ -226,7 +226,7 @@ function runAdd(
   validateDeclarations(root, snapshot);
   const target = kind === "tool" ? `.humanmax/tools/${id}.tool.yaml` : `evals/${id}.eval.ts`;
   if (readProjectFile(root, target) !== undefined) throw usageError(`Component already exists: ${id}`);
-  for (const path of ["src/registry.ts", "src/tools.ts", ".humanmax/agents/default.agent.yaml", ".humanmax/generator.lock"]) {
+  for (const path of ["CHANGELOG.md", "src/registry.ts", "src/tools.ts", ".humanmax/agents/default.agent.yaml", ".humanmax/generator.lock"]) {
     readProjectFile(root, path);
   }
   if (kind === "eval") {
@@ -240,7 +240,7 @@ function runAdd(
   const preview = addTool({ ...request, dryRun: true });
   for (const file of preview.files) {
     const existing = readProjectFile(root, file.path);
-    if (existing !== undefined && file.path !== "src/registry.ts" && file.path !== "src/tools.ts" && file.path !== ".humanmax/agents/default.agent.yaml") {
+    if (existing !== undefined && file.path !== "CHANGELOG.md" && file.path !== "src/registry.ts" && file.path !== "src/tools.ts" && file.path !== ".humanmax/agents/default.agent.yaml") {
       throw usageError(`Refusing to overwrite existing file: ${file.path}`);
     }
   }

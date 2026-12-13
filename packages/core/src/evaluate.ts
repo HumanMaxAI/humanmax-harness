@@ -356,6 +356,7 @@ function generatorFinding(
       continue;
     }
     const entry = files[path];
+    if (path === "CHANGELOG.md" && entry?.class === "user-owned") continue;
     if (entry?.class === "user-owned" &&
         /^(src\/(index|tools)|tests\/[a-z0-9-]+\.test|evals\/[a-z0-9-]+\.eval)\.ts$/.test(path)) {
       continue;

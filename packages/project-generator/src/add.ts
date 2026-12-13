@@ -1,4 +1,4 @@
-import { readTextInside } from "./safe-fs.ts";
+import { MAX_PACK_FILE_BYTES, readTextInside } from "./safe-fs.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -129,6 +129,40 @@ test("${request.id} uses the application gateway", async () => {
       agent.replace("  tools:\n", `  tools:\n    - ${request.id}\n`)));
   }
 
+  return planAddition(request, files, `Added a stub for the \`${request.id}\` tool (\`${request.effect}\`).`);
+}
+
+export function addEval(request: AddRequest): GeneratePlan {
+  assertIdentifier(request.id);
+  const destination = request.destination;
+  const path = `evals/${request.id}.eval.ts`;
+  if (existsSync(join(destination, path)) && !request.apply) {
+    throw new Error(`Eval already exists: ${request.id}`);
+  }
+  const contents = `export const ${camelName(request.id).replace(/Tool$/, "Eval")} = {
+  id: "${request.id}",
+  resultWhenFailed: "FAIL",
+  note: "Harness cannot rewrite FAIL, UNKNOWN, or NEEDS_HUMAN_REVIEW to PASS.",
+};
+`;
+  return planAddition(request, [file(path, "user-owned", contents)],
+    `Added a stub for the \`${request.id}\` eval.`);
+}
+
+function planAddition(request: AddRequest, files: GenerateFile[], note: string): GeneratePlan {
+  const { destination } = request;
+  const lockPath = ".humanmax/generator.lock";
+  if (existsSync(join(destination, lockPath))) {
+    const lock = JSON.parse(readTextInside(destination, lockPath));
+    if (lock.files?.["CHANGELOG.md"]?.class === "user-owned") {
+      const current = readTextInside(destination, "CHANGELOG.md");
+      const updated = recordChange(current, note);
+      if (Buffer.byteLength(updated) > MAX_PACK_FILE_BYTES) {
+        throw new Error("Archive older releases before adding more entries to CHANGELOG.md.");
+      }
+      files.push(file("CHANGELOG.md", "user-owned", updated));
+    }
+  }
   const plan: GeneratePlan = {
     destination,
     name: request.id,
@@ -145,34 +179,23 @@ test("${request.id} uses the application gateway", async () => {
   return plan;
 }
 
-export function addEval(request: AddRequest): GeneratePlan {
-  assertIdentifier(request.id);
-  const destination = request.destination;
-  const path = `evals/${request.id}.eval.ts`;
-  if (existsSync(join(destination, path)) && !request.apply) {
-    throw new Error(`Eval already exists: ${request.id}`);
+function recordChange(current: string, note: string): string {
+  const newline = current.includes("\r\n") ? "\r\n" : "\n";
+  const heading = /^##[ \t]+(?:\[Unreleased\]|Unreleased)[ \t]*(?:\r?\n|$)/im.exec(current);
+  const entry = "- " + note + newline;
+  if (heading) {
+    const start = heading.index + heading[0].length;
+    const before = current.slice(0, start);
+    const rest = current.slice(start);
+    const gap = before.endsWith("\n") ? newline : newline + newline;
+    return before + gap + entry + (rest.startsWith(newline) ? rest.slice(newline.length) : rest);
   }
-  const contents = `export const ${camelName(request.id).replace(/Tool$/, "Eval")} = {
-  id: "${request.id}",
-  resultWhenFailed: "FAIL",
-  note: "Harness cannot rewrite FAIL, UNKNOWN, or NEEDS_HUMAN_REVIEW to PASS.",
-};
-`;
-  const files = [file(path, "user-owned", contents)];
-  const plan: GeneratePlan = {
-    destination,
-    name: request.id,
-    options: defaultCreateOptions(),
-    files,
-    wrote: false,
-  };
-  if (request.dryRun) {
-    return plan;
-  }
-  writeGeneratedFiles(destination, files);
-  updateLock(destination, files);
-  plan.wrote = true;
-  return plan;
+  // A release may have renamed the previous Unreleased heading.
+  const release = current.search(/^##[ \t]+/m);
+  const at = release < 0 ? current.length : release;
+  const before = current.slice(0, at);
+  const gap = !before || before.endsWith(newline + newline) ? "" : before.endsWith(newline) ? newline : newline + newline;
+  return before + gap + "## [Unreleased]" + newline + newline + entry + newline + current.slice(at);
 }
 
 function file(
