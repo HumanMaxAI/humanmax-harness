@@ -59,7 +59,8 @@ Preview commands: ${PREVIEW_CLI_COMMANDS.join(", ")}
   humanmax check [--format terminal|json|sarif]
   humanmax generate --check [--format terminal|json|sarif]
   humanmax upgrade --dry-run [--format terminal|json]
-  humanmax add tool <id> --effect <class> [--dry-run]
+  humanmax add tool <id> [--effect <class>] [--dry-run] [--zh]
+    Omit --effect in a terminal for a guided preview. Scripts must specify it.
   humanmax add eval <id> [--dry-run]
   humanmax test [--format terminal|json]
   humanmax dev [--tool <id> [--input <json>]] [--format terminal|json]
@@ -369,17 +370,23 @@ function print(io: Io, response: CliResponse, format: OutputFormat, request?: Re
   if (request?.command === "add" && response.status === "completed") {
     const [kind, id] = request.rest;
     const preview = request.flags.has("--dry-run");
+    const zh = request.flags.has("--zh");
     const effect = request.effect ? ` --effect ${request.effect}` : "";
-    const next = preview ? `npm run humanmax -- add ${kind} ${id}${effect}`
+    const next = preview ? `npm run humanmax -- add ${kind} ${id}${effect}${zh ? " --zh" : ""}`
       : kind === "tool" ? `npm run humanmax -- dev --tool ${id}`
       : `Implement evaluate() in evals/${id}.eval.ts, then run npm run humanmax -- test`;
     io.stdout.write([
-      `${preview ? "Preview · no files written" : "Added"}  ${kind} ${id}${effect}`,
+      zh ? `${preview ? "预览 · 暂未修改文件" : "已添加工具"}  ${id}${effect}`
+        : `${preview ? "Preview · no files written" : "Added"}  ${kind} ${id}${effect}`,
       ...response.results.map(item => {
         const file = item as { path: string; ownership: string };
+        if (zh) {
+          const labels: Record<string, string> = { generated: "自动生成", canonical: "工具与权限配置", "user-owned": "可自行编辑" };
+          return `  ${labels[file.ownership] ?? file.ownership}  ${file.path}`;
+        }
         return `  ${file.ownership.padEnd(12)} ${file.path}`;
       }),
-      "", `Next  ${next}`, "",
+      "", zh ? `${preview ? "确认后运行" : "试跑工具"}  ${next}` : `Next  ${next}`, "",
     ].join("\n"));
     return;
   }

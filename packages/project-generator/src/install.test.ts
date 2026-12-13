@@ -79,6 +79,16 @@ test("a generated project installs, links the CLI bin, and passes its own tests"
   }
   const compiled = spawnSync(process.execPath, ["dist/src/index.js"], { cwd: dest, encoding: "utf8" });
   assert.equal(compiled.status, 0, compiled.stderr);
+  assert.equal(JSON.parse(compiled.stdout).writeExecuted, false);
+  const lookup = run(["run", "--silent", "start", "--", "lookup", "--json"], dest);
+  assert.equal(lookup.status, 0, lookup.stderr);
+  assert.deepEqual(JSON.parse(lookup.stdout), { read: "ok", write: "skipped", writeExecuted: false });
+  const guided = run(["run", "--silent", "start", "--", "--zh"], dest);
+  assert.equal(guided.status, 0, guided.stderr);
+  assert.match(guided.stdout, /退款需要人工确认/);
+  assert.match(guided.stdout, /npm start -- lookup --zh/);
+  const invalid = run(["run", "--silent", "start", "--", "oops"], dest);
+  assert.equal(invalid.status, 2);
   const evaluated = run(["run", "humanmax", "--", "test", "--format", "json"], dest);
   assert.equal(evaluated.status, 0, detail("gateway eval", evaluated));
 

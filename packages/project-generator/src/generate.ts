@@ -250,30 +250,50 @@ export function managedReadmeDigest(text: string): string {
 function readme(name: string, mode: DependencyMode): string {
   return `# ${name}
 
-This is a HumanMax Agent Harness Preview starter (\`tool-agent\` + \`base\`).
-The default entry point runs a gateway fixture. It needs no provider credentials or HumanMax account.
-
-## Describe your application
-
-Before you share this project, replace this section with its purpose, features, and actual entry point.
-The generator uses the project name. It does not infer application features or update this README after code changes.
-When you add application behavior, update the run instructions and [SECURITY.md](./SECURITY.md).
+Try a support agent with a fake order. No account, API key or real payment needed.
 
 ${managedStart}
 ## Run the starter
 
-Use Node.js 26 or later. Run these commands from the project directory.
+Use Node.js 26 or later. Open a terminal in this folder.
 
-1. Install dependencies with \`npm install\`. Commit the resulting \`package-lock.json\`.
-2. Compile with \`npm run build\`. The command must exit with code 0.
-3. Check types with \`npm run typecheck\`. The command must exit with code 0.
-4. Run \`npm start\`. The fixture returns \`read: ok\`, \`write: review\`, and \`writeExecuted: false\`.
-5. Run \`npm test\` and \`npm run humanmax -- test --format json\`. Both commands must exit with code 0.
-6. Run \`npm run humanmax -- doctor --format json\` and \`npm run humanmax -- generate --check --format json\`. Inspect the reported findings.
+\`\`\`sh
+npm install
+npm start
+\`\`\`
 
-\`npm start\` runs \`src/index.ts\`. If you add a server, document its command and URL here.
+The agent looks up an order. It asks for a refund, then stops before money could move.
+That pause is expected. This local demo has no approval inbox.
+
+- Just look up the order with \`npm start -- lookup\`.
+- 中文演示请运行 \`npm start -- --zh\`。只查订单请运行 \`npm start -- lookup --zh\`。
+- Get the original structured result with \`npm start -- --json\`.
 
 ${managedEnd}
+
+## Make it yours
+
+Try \`npm run humanmax -- add tool ticket-update\` in an interactive terminal.
+中文引导请运行 \`npm run humanmax -- add tool ticket-update --zh\`。
+Choose what the tool can do. The first command only shows a preview.
+Read the file list before running the suggested command. Press Enter to cancel.
+
+Or paste this request into your coding assistant.
+
+> Add a tool called ticket-read that looks up a fake support ticket by ID.
+> Use the project-pinned humanmax add tool command with --effect read.
+> Show me the dry run first. After I confirm, implement it with local sample data.
+> Test a known and an unknown ID through the app. Keep the refund check intact.
+
+## Describe your application
+
+Replace this paragraph with what your app does. Keep run instructions and [SECURITY.md](./SECURITY.md) current.
+Edit \`src/index.ts\` for the example flow. Keep changes outside the marked README block.
+
+## Before sharing
+
+Commit \`package-lock.json\`. Run \`npm run build\`, \`npm run typecheck\`, and \`npm test\`.
+Run \`npm run humanmax -- test\` and \`npm run humanmax -- generate --check\` to check the example and generated files.
 
 ## Files to maintain
 
@@ -548,7 +568,7 @@ import { refundRequestTool } from "./tools.ts";
 
 export { createApplication };
 
-export async function runFixture() {
+async function startExample() {
   let writeExecuted = false;
   const runtime = createApplication(() => { writeExecuted = true; });
   const run = runtime.startRun({
@@ -558,6 +578,11 @@ export async function runFixture() {
   const read = await runtime.invokeTool(run.id, "knowledge-read", {
     query: "order demo-42",
   });
+  return { runtime, run, read, didWrite: () => writeExecuted };
+}
+
+export async function runFixture() {
+  const { runtime, run, read, didWrite } = await startExample();
   const write = await runtime.invokeTool(run.id, "refund-request", {
     orderId: "demo-42", action: "refund",
   });
@@ -572,13 +597,44 @@ export async function runFixture() {
     read: read.status,
     write: write.status,
     productionEnforcement: runtime.productionEnforcement(),
-    writeExecuted,
+    writeExecuted: didWrite(),
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = await runFixture();
-  process.stdout.write(\`\${JSON.stringify(result)}\\n\`);
+  const args = process.argv.slice(2);
+  const zh = args.includes("--zh") || /^zh/i.test(process.env.LC_ALL || process.env.LANG || "");
+  const lookup = args.includes("lookup");
+  if (args.some(arg => !["lookup", "--zh", "--json"].includes(arg))) {
+    console.error("Usage: npm start -- [lookup] [--zh] [--json]");
+    process.exitCode = 2;
+  } else {
+    const result = lookup ? await startExample().then(({ read, didWrite }) => ({
+      read: read.status, write: "skipped", writeExecuted: didWrite(),
+    })) : await runFixture();
+    const expected = result.read === "ok" && !result.writeExecuted &&
+      result.write === (lookup ? "skipped" : "review");
+    if (args.includes("--json") || (!process.stdout.isTTY && args.length === 0)) {
+      console.log(JSON.stringify(result));
+    } else if (!expected) {
+      console.error(zh ? "演示结果与预期不符，请运行 npm test 检查。" : "Unexpected demo result. Run npm test to investigate.");
+      console.error(JSON.stringify({ read: result.read, write: result.write, writeExecuted: result.writeExecuted }));
+    } else {
+      console.log(zh ? "模拟客服 · 只使用本地样例数据" : "Support demo · local sample data");
+      console.log(zh ? "1  已查到模拟订单。" : "1  Found the sample order.");
+      if (lookup) {
+        console.log(zh ? "2  只查订单，没有申请退款。" : "2  Lookup only. No refund requested.");
+      } else {
+        console.log(zh ? "2  退款需要人工确认，已暂停。没有退款，也没有待办需要处理。"
+          : "2  A refund needs human review. The demo stopped before issuing it. Nothing to approve here.");
+      }
+      console.log(zh ? "下一步  " + (lookup ? "npm start -- --zh" : "npm start -- lookup --zh")
+        : "Try next  " + (lookup ? "npm start" : "npm start -- lookup"));
+      console.log(zh ? "添加自己的工具  npm run humanmax -- add tool ticket-update --zh"
+        : "Try your own tool  npm run humanmax -- add tool ticket-update");
+    }
+    if (!expected) process.exitCode = 1;
+  }
 }
 `;
 }

@@ -27,7 +27,9 @@ test("named projects include actionable starter and security documentation", asy
   const lock = JSON.parse(await readFile(join(destination, ".humanmax/generator.lock"), "utf8"));
 
   assert.match(readme, /^# sanguo-yanyi\n/);
-  assert.match(readme, /default entry point runs a gateway fixture/);
+  assert.match(readme, /npm install\nnpm start/);
+  assert.match(readme, /npm start -- lookup/);
+  assert.match(readme, /Show me the dry run first/);
   assert.match(readme, /\[SECURITY\.md\]\(\.\/SECURITY\.md\)/);
   assert.match(security, /^# Security for sanguo-yanyi\n/);
   assert.match(security, /Private reporting channel: not configured/);

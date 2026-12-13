@@ -450,3 +450,17 @@ test("removing a registration fails check and add cannot bless the edit", async 
   assert.notEqual(missing.status, 0);
   assert.ok(JSON.parse(missing.stdout).summary.unknown > 0);
 });
+
+test("a beginner can preview a tool in Chinese without writing files", async () => {
+  const dest = await project();
+  const before = await tree(dest);
+  const args = ["add", "tool", "ticket-update"];
+  const missing = run(args, dest);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /Edit something you can restore/);
+  const preview = run([...args, "--zh", "--effect", "reversible-write", "--dry-run"], dest);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /暂未修改文件/);
+  assert.match(preview.stdout, /确认后运行  npm run humanmax -- add tool ticket-update --effect reversible-write --zh/);
+  assert.deepEqual(await tree(dest), before);
+});
