@@ -119,11 +119,12 @@ function renderFiles(
       toolYaml("knowledge-read", "read", "not-applicable", "not-applicable"),
     ),
     file(
-      ".humanmax/tools/notes-write.tool.yaml",
+      ".humanmax/tools/refund-request.tool.yaml",
       "canonical",
-      toolYaml("notes-write", "reversible-write", "required", "required"),
+      toolYaml("refund-request", "reversible-write", "required", "required"),
     ),
     file("src/tools.ts", "user-owned", toolsTs()),
+    file("src/registry.ts", "generated", registryTs()),
     file("src/index.ts", "user-owned", indexTs()),
     file("tests/gateway.test.ts", "user-owned", gatewayTestTs()),
     file("evals/gateway.eval.ts", "user-owned", gatewayEvalTs()),
@@ -139,6 +140,7 @@ function renderFiles(
     lockFiles[item.path] = {
       class: item.ownership,
       digest: fileDigest(item.contents),
+      ...(item.path === "README.md" ? { managedDigest: managedReadmeDigest(item.contents) } : {}),
     };
   }
 
@@ -233,6 +235,18 @@ function tsconfig(): string {
   )}\n`;
 }
 
+const managedStart = "<!-- humanmax:start -->";
+const managedEnd = "<!-- humanmax:end -->";
+
+export function managedReadmeDigest(text: string): string {
+  const parts = text.split(managedStart);
+  const sections = parts[1]?.split(managedEnd);
+  if (parts.length !== 2 || sections?.length !== 2 || parts[0]?.includes(managedEnd)) {
+    return fileDigest("invalid managed section");
+  }
+  return fileDigest(sections[0] ?? "");
+}
+
 function readme(name: string, mode: DependencyMode): string {
   return `# ${name}
 
@@ -245,6 +259,7 @@ Before you share this project, replace this section with its purpose, features, 
 The generator uses the project name. It does not infer application features or update this README after code changes.
 When you add application behavior, update the run instructions and [SECURITY.md](./SECURITY.md).
 
+${managedStart}
 ## Run the starter
 
 Use Node.js 26 or later. Run these commands from the project directory.
@@ -258,6 +273,8 @@ Use Node.js 26 or later. Run these commands from the project directory.
 
 \`npm start\` runs \`src/index.ts\`. If you add a server, document its command and URL here.
 
+${managedEnd}
+
 ## Files to maintain
 
 - \`README.md\`: application purpose, features, entry points, commands, and current limitations.
@@ -269,20 +286,36 @@ Use Node.js 26 or later. Run these commands from the project directory.
 Add a read tool with \`npm run humanmax -- add tool my-read --effect read --dry-run\`.
 Inspect the plan before you rerun the command without \`--dry-run\`.
 For a reversible write tool, use \`--effect reversible-write\`. Choose a project-specific tool identifier.
+Implement the new handler in \`src/tools.ts\`. Its stub throws until connected.
+Use \`createApplication()\` from \`src/index.ts\` to invoke it. Update the generated test when you implement a read.
 Add an eval with \`npm run humanmax -- add eval my-eval\`.
 An added eval needs an \`evaluate()\` implementation. Until then, it reports \`UNKNOWN\` and blocks \`humanmax test\`.
+
+## Local check records
+
+Run these commands in a POSIX shell. Keep the output private. Test logs can contain sensitive values.
+Each run uses a new directory. Inspect the command exit codes and JSON results before reporting success.
+
+\`\`\`sh
+mkdir -p .humanmax/evidence
+records=$(mktemp -d .humanmax/evidence/run.XXXXXXXX) || exit 1
+echo "$records"
+npm run --silent humanmax -- test --format json > "$records/test.json" &&
+npm run --silent humanmax -- generate --check --format json > "$records/generate.json" &&
+npm run --silent humanmax -- check --format json > "$records/check.json"
+\`\`\`
 
 ## Security and verification boundaries
 
 Read tools execute through the registry. Write tools stop at the action gateway with \`review\`.
-The default write handler does not run. Production enforcement stays \`unconfigured\`.
+The example reads a mock order and proposes a refund. The default write handler does not run. Production enforcement stays \`unconfigured\`.
 
 Results are \`PASS\`, \`FAIL\`, \`UNKNOWN\`, and \`NEEDS_HUMAN_REVIEW\`.
 A check that did not run remains \`UNKNOWN\`. A local pass does not establish production enforcement or certification.
 
 ${mode === "published" ? "Dependencies are pinned public npm packages. This project does not depend on the generator checkout or bootstrap cache." : "Repository fixture mode uses local file dependencies. The generating checkout must remain available. The create CLI does not use this mode."}
 
-\`.github/workflows/humanmax.yml\` runs manually. Run it before claiming a hosted check passed.
+\`.github/workflows/humanmax.yml\` runs on pull requests and manually. Run it before claiming a hosted check passed.
 Use \`npm run humanmax -- upgrade --dry-run --format json\` to inspect proposed upgrades.
 Full upgrade apply remains outside Preview. Review document and control changes before updating their receipt entries.
 `;
@@ -413,7 +446,7 @@ spec:
     - claim-production-enforcement
   tools:
     - knowledge-read
-    - notes-write
+    - refund-request
   manualFallback: developer-review
   reviewExpiresAt: TODO
 `;
@@ -454,62 +487,66 @@ export const knowledgeReadTool: Tool = {
   },
 };
 
-export const notesWriteTool: Tool = {
+export const refundRequestTool: Tool = {
   apiVersion: "humanmax.ai/harness/v1alpha1",
   kind: "Tool",
-  metadata: { id: "notes-write" },
+  metadata: { id: "refund-request" },
   spec: {
     effectClass: "reversible-write",
     gateway: "required",
-    inputSchemaRef: "#/schemas/notes-write-input",
-    outputSchemaRef: "#/schemas/notes-write-output",
-    resourceScope: "local-notes",
+    inputSchemaRef: "#/schemas/refund-request-input",
+    outputSchemaRef: "#/schemas/refund-request-output",
+    resourceScope: "mock-orders",
     idempotency: "required",
   },
 };
 `;
 }
 
+function registryTs(): string {
+  return `import { createRuntime, LocalReviewAdapter } from "@humanmax/runtime-harness";
+import * as tools from "./tools.ts";
+
+export function createApplication(onWrite: () => void = () => {}) {
+  const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
+  runtime.registerTool(tools.knowledgeReadTool, async () => ({ orderId: "demo-42", status: "paid" }));
+  runtime.registerTool(tools.refundRequestTool, async () => {
+    onWrite();
+    return { refunded: true };
+  });
+  return runtime;
+}
+`;
+}
+
 function indexTs(): string {
   return `import { pathToFileURL } from "node:url";
-import {
-  LocalReviewAdapter,
-  createRuntime,
-} from "@humanmax/runtime-harness";
-import { knowledgeReadTool, notesWriteTool } from "./tools.ts";
+import { createApplication } from "./registry.ts";
+import { refundRequestTool } from "./tools.ts";
 
-export type FixtureResult = {
-  read: string;
-  write: string;
-  productionEnforcement: string;
-  writeExecuted: boolean;
-};
+export { createApplication };
 
-export async function runFixture(): Promise<FixtureResult> {
+export async function runFixture() {
   let writeExecuted = false;
-  const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
-  runtime.registerTool(knowledgeReadTool, async (input) => {
-    const query =
-      typeof input === "object" && input && "query" in input
-        ? String(input.query)
-        : "";
-    return { snippets: [query] };
-  });
-  runtime.registerTool(notesWriteTool, async () => {
-    writeExecuted = true;
-    return { wrote: true };
-  });
+  const runtime = createApplication(() => { writeExecuted = true; });
   const run = runtime.startRun({
     agentId: "default",
     budgets: { maxSteps: 12, maxToolCalls: 8, timeoutSeconds: 120 },
   });
   const read = await runtime.invokeTool(run.id, "knowledge-read", {
-    query: "fixture",
+    query: "order demo-42",
   });
-  const write = await runtime.invokeTool(run.id, "notes-write", {
-    text: "fixture-note",
+  const write = await runtime.invokeTool(run.id, "refund-request", {
+    orderId: "demo-42", action: "refund",
   });
   return {
+    order: read.output,
+    refund: {
+      tool: "refund-request",
+      effect: refundRequestTool.spec.effectClass,
+      reviewRef: write.reviewRef,
+      reason: write.status === "review" ? "Local review required for writes" : undefined,
+    },
     read: read.status,
     write: write.status,
     productionEnforcement: runtime.productionEnforcement(),
@@ -554,11 +591,12 @@ test("undeclared tools fail closed", async () => {
 }
 
 function workflowYml(): string {
-  return `# Manual Preview workflow. Commit package-lock.json after npm install.
+  return `# Preview workflow. Commit package-lock.json after npm install.
 # A local PASS is not evidence of a hosted run or production enforcement.
 name: HumanMax Harness
 
 on:
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -568,15 +606,27 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 26
       - run: npm ci
       - run: npm run build
       - run: npm run typecheck
-      - run: npm run humanmax -- test --format json
-      - run: npm run humanmax -- generate --check --format json
-      - run: npm run humanmax -- check --format json
+      - name: Run tests and evals
+        run: npm run --silent humanmax -- test --format json > "$RUNNER_TEMP/test.json"
+      - name: Check generated files
+        run: npm run --silent humanmax -- generate --check --format json > "$RUNNER_TEMP/generate.json"
+      - name: Check controls
+        run: npm run --silent humanmax -- check --format json > "$RUNNER_TEMP/check.json"
+      - name: Summarize engineering checks
+        if: always()
+        env:
+          RESULT: \${{ job.status }}
+        run: |
+          echo "Preview engineering checks — $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo "See the job steps. Reproduce locally with the README commands. Governance review and production enforcement are unverified." >> "$GITHUB_STEP_SUMMARY"
 `;
 }
 

@@ -43,7 +43,7 @@ test("add tool writes declaration, source, and a gateway test", async () => {
   const tools = await readFile(join(dest, "src/tools.ts"), "utf8");
   assert.match(tools, /notes-archive/);
   const testSource = await readFile(join(dest, "tests/notes-archive.test.ts"), "utf8");
-  assert.match(testSource, /LocalReviewAdapter/);
+  assert.match(testSource, /createApplication/);
   assert.doesNotMatch(testSource, /skip gateway|direct client/i);
 });
 

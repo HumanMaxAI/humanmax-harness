@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-13
 
-- Plan Preview file ownership and application registration fixes.
+- Allow edits to user TypeScript and README prose outside the managed section in new starters. Keep upgrade receipts and check required files.
+- Route added tools and tests through the application registry. Show a mock order and a refund that waits for local review. Older starters need a registry migration before adding tools.
+- Run generated checks on pull requests. Keep detailed JSON off the job summary and document local capture.
 
 ## [Unreleased] - 2026-11-01
 

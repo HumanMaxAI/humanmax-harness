@@ -69,6 +69,10 @@ test("a generated project installs, links the CLI bin, and passes its own tests"
     "node_modules/.bin/humanmax was not created",
   );
 
+  for (const [id, effect] of [["ticket-update", "reversible-write"], ["ticket-read", "read"]] as const) {
+    const add = run(["run", "humanmax", "--", "add", "tool", id, "--effect", effect], dest);
+    assert.equal(add.status, 0, detail("add tool", add));
+  }
   for (const script of ["build", "typecheck"]) {
     const result = run(["run", script], dest);
     assert.equal(result.status, 0, detail(script, result));

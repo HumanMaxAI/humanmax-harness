@@ -402,3 +402,46 @@ test("humanmax test includes failing and unimplemented eval outcomes", async () 
     assert.equal(body.results.find((r: { runner: string }) => r.runner === "eval")?.result, state);
   }
 });
+
+test("editable text passes without refreshing receipts, managed README drift fails", async () => {
+  const dest = await project();
+  const lock = join(dest, ".humanmax/generator.lock");
+  const baseline = await readFile(lock, "utf8");
+  for (const [path, before, after] of [
+    ["README.md", "Describe your application", "Support desk"],
+    ["src/index.ts", "order demo-42", "lookup demo-42"],
+  ] as const) {
+    const target = join(dest, path);
+    const original = await readFile(target, "utf8");
+    assert.ok(original.includes(before));
+    await writeFile(target, original.replace(before, after));
+    for (const args of [["check"], ["generate", "--check"]]) {
+      const result = run([...args, "--format", "json"], dest);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    }
+    assert.equal(await readFile(lock, "utf8"), baseline);
+    await writeFile(target, original);
+  }
+  const path = join(dest, "README.md");
+  await writeFile(path, (await readFile(path, "utf8")).replace("Run the starter", "Skip checks"));
+  const result = run(["check", "--format", "json"], dest);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /README.md/);
+});
+
+test("removing a registration fails check and add cannot bless the edit", async () => {
+  const dest = await project();
+  const path = join(dest, "src/registry.ts");
+  const source = await readFile(path, "utf8");
+  await writeFile(path, source.replace(/.*registerTool\(tools\.knowledgeReadTool.*\n/, ""));
+  const before = await tree(dest);
+  const result = run(["check", "--format", "json"], dest);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /src\/registry.ts/);
+  assert.notEqual(run(["add", "tool", "ticket", "--effect", "read"], dest).status, 0);
+  assert.deepEqual(await tree(dest), before);
+  await unlink(path);
+  const missing = run(["check", "--format", "json"], dest);
+  assert.notEqual(missing.status, 0);
+  assert.ok(JSON.parse(missing.stdout).summary.unknown > 0);
+});

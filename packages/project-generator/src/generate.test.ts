@@ -60,7 +60,11 @@ test("default output installs published runtime dependencies without a checkout"
   assert.equal(tsconfig.compilerOptions.outDir, "dist");
   assert.equal(tsconfig.compilerOptions.rewriteRelativeImportExtensions, true);
   assert.match(files.find(f => f.path === "evals/gateway.eval.ts")!.contents, /export async function evaluate/);
-  assert.match(files.find(f => f.path === ".github/workflows/humanmax.yml")!.contents, /node-version: 26/);
+  const workflow = files.find(f => f.path === ".github/workflows/humanmax.yml")!.contents;
+  assert.match(workflow, /node-version: 26/);
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /GITHUB_STEP_SUMMARY/);
+  assert.doesNotMatch(workflow, /pull_request_target|upload-artifact/);
 });
 
 test("dry-run reports files and writes nothing", async () => {

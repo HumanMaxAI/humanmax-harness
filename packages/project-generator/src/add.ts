@@ -1,3 +1,4 @@
+import { readTextInside } from "./safe-fs.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -58,10 +59,23 @@ spec:
   idempotency: ${idempotency}
 `;
   const constName = camelName(request.id);
-  const toolsPath = join(destination, "src/tools.ts");
-  const existingTools = existsSync(toolsPath)
-    ? readFileSync(toolsPath, "utf8")
-    : `import type { Tool } from "@humanmax/contracts";\n`;
+  const existingTools = readTextInside(destination, "src/tools.ts");
+  if (existingTools.includes(`export const ${constName}:`)) {
+    throw new Error(`Tool name collision: ${constName}`);
+  }
+  const registryPath = "src/registry.ts";
+  if (!existsSync(join(destination, registryPath))) {
+    throw new Error("Missing src/registry.ts. Review the new starter before adding tools.");
+  }
+  const registry = readTextInside(destination, registryPath);
+  const lock = JSON.parse(readTextInside(destination, ".humanmax/generator.lock"));
+  const registration = lock.files?.[registryPath];
+  if (registration?.class !== "generated" || registration.digest !== fileDigest(registry)
+      || !registry.includes("  return runtime;")) {
+    throw new Error("Restore src/registry.ts from its generated baseline before adding tools.");
+  }
+  const updatedRegistry = registry.replace("  return runtime;",
+    `  runtime.registerTool(tools.${constName}, tools.${constName}Handler);\n  return runtime;`);
   const toolsSource = `${existingTools.trimEnd()}
 
 export const ${constName}: Tool = {
@@ -76,52 +90,43 @@ export const ${constName}: Tool = {
     ${isEffectful(request.effect) ? `resourceScope: "${request.id}",\n    ` : ""}idempotency: "${idempotency}",
   },
 };
+
+export async function ${constName}Handler(_input: unknown): Promise<unknown> {
+  throw new Error("Handler not connected: ${request.id}");
+}
 `;
   const testSource = `import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRuntime, LocalReviewAdapter } from "@humanmax/runtime-harness";
-import { ${constName} } from "../src/tools.ts";
+import { createApplication } from "../src/index.ts";
 
-test("${request.id} stays on the action gateway", async () => {
-  let executed = false;
-  const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
-  runtime.registerTool(${constName}, async () => {
-    executed = true;
-    return { ok: true };
-  });
+test("${request.id} uses the application gateway", async () => {
+  const runtime = createApplication();
   const run = runtime.startRun({
     agentId: "default",
     budgets: { maxSteps: 4, maxToolCalls: 2, timeoutSeconds: 30 },
   });
-  const result = await runtime.invokeTool(run.id, "${request.id}", {});
-  ${
-    isEffectful(request.effect)
-      ? `assert.equal(result.status, "review");
-  assert.equal(executed, false);`
-      : `assert.equal(result.status, "ok");
-  assert.equal(executed, true);`
-  }
+  const invocation = runtime.invokeTool(run.id, "${request.id}", {});
+  ${isEffectful(request.effect)
+    ? 'assert.equal((await invocation).status, "review");'
+    : `await assert.rejects(invocation, /Handler not connected: ${request.id}/);`}
 });
 `;
 
   const files: GenerateFile[] = [
+    file(registryPath, "generated", updatedRegistry),
     file(yamlPath, "canonical", yaml),
     file("src/tools.ts", "user-owned", toolsSource),
     file(`tests/${request.id}.test.ts`, "user-owned", testSource),
   ];
 
-  const agentPath = join(destination, ".humanmax/agents/default.agent.yaml");
-  if (existsSync(agentPath)) {
-    const agent = readFileSync(agentPath, "utf8");
-    if (!agent.includes(`- ${request.id}`)) {
-      files.push(
-        file(
-          ".humanmax/agents/default.agent.yaml",
-          "canonical",
-          agent.replace(/tools:\n/, `tools:\n    - ${request.id}\n`),
-        ),
-      );
-    }
+  const agentPath = ".humanmax/agents/default.agent.yaml";
+  const agent = readTextInside(destination, agentPath);
+  if (lock.files?.[agentPath]?.digest !== fileDigest(agent) || !agent.includes("  tools:\n")) {
+    throw new Error("Review changes to the default agent before adding tools.");
+  }
+  if (!agent.split("\n").includes(`    - ${request.id}`)) {
+    files.push(file(agentPath, "canonical",
+      agent.replace("  tools:\n", `  tools:\n    - ${request.id}\n`)));
   }
 
   const plan: GeneratePlan = {
