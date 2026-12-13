@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-13
 
+- Plan a guided first run for developers new to tool permissions.
 - Try a declared tool with `humanmax dev --tool <id> --input <json>`. Show runtime events without payloads. Report pending review and unconnected handlers separately.
 - Print startup steps after creation and focused file previews with a next command after `add`.
 - Allow edits to user TypeScript and README prose outside the managed section in new starters. Keep upgrade receipts and check required files.
