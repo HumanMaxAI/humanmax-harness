@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-13
 
+- Plan a local tool overview, guided diagnostics and copyable repair prompts.
 - Start new projects with an editable CHANGELOG.md. Preview and record tool and eval stubs under Unreleased. Preserve manual notes and release history.
 - Offer a default project folder in interactive terminals. Show a local order demo with lookup-only mode and JSON output.
 - Guide interactive tool selection in plain English regardless of terminal language. Label files by who can edit them. Preview changes before showing the write command. Scripts still require an explicit effect.
