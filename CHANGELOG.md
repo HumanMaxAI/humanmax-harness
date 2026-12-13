@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 2026-12-14
+
+- Plan compatible release previews for npm 11 and npm 12.
+
 ## [Unreleased] - 2026-12-13
 
 - Show declared tool effects, default agent access, starter handler stubs and owner reminders in `doctor`. Use `doctor --fix-prompt` for local guidance without uploading project data.
