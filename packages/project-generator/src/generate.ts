@@ -291,6 +291,20 @@ Use \`createApplication()\` from \`src/index.ts\` to invoke it. Update the gener
 Add an eval with \`npm run humanmax -- add eval my-eval\`.
 An added eval needs an \`evaluate()\` implementation. Until then, it reports \`UNKNOWN\` and blocks \`humanmax test\`.
 
+## Try a tool locally
+
+Run these commands only in a project you trust. Use synthetic samples. Shell history can retain inputs.
+
+\`\`\`sh
+npm run humanmax -- dev --tool knowledge-read --input '{"query":"demo"}'
+npm run humanmax -- dev --tool refund-request
+\`\`\`
+
+The first call runs a read. The second stops for local review and exits 1.
+The trace shows event names and omits input and output values.
+After adding a tool, substitute its id. An unconnected read reports UNKNOWN.
+Review of a write does not test its handler.
+
 ## Local check records
 
 Run these commands in a POSIX shell. Keep the output private. Test logs can contain sensitive values.
@@ -467,7 +481,7 @@ spec:
   gateway: ${gateway}
   inputSchemaRef: "#/schemas/${id}-input"
   outputSchemaRef: "#/schemas/${id}-output"
-  idempotency: ${idempotency}
+  ${gateway === "required" ? "resourceScope: mock-orders\n  " : ""}idempotency: ${idempotency}
 `;
 }
 
@@ -505,12 +519,20 @@ export const refundRequestTool: Tool = {
 
 function registryTs(): string {
   return `import { createRuntime, LocalReviewAdapter } from "@humanmax/runtime-harness";
+import type { Tool } from "@humanmax/contracts";
 import * as tools from "./tools.ts";
 
-export function createApplication(onWrite: () => void = () => {}) {
+export function createApplication(
+  onWrite: () => void = () => {},
+  observe?: (tool: Tool) => void,
+) {
   const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
-  runtime.registerTool(tools.knowledgeReadTool, async () => ({ orderId: "demo-42", status: "paid" }));
-  runtime.registerTool(tools.refundRequestTool, async () => {
+  const registerTool: typeof runtime.registerTool = (tool, handler) => {
+    runtime.registerTool(tool, handler);
+    observe?.(tool);
+  };
+  registerTool(tools.knowledgeReadTool, async () => ({ orderId: "demo-42", status: "paid" }));
+  registerTool(tools.refundRequestTool, async () => {
     onWrite();
     return { refunded: true };
   });

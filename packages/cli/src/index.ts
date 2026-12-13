@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   EXIT_CODES,
+  isEffectful,
   PACK_LOCK_API_VERSION,
   PREVIEW_CLI_COMMANDS,
   readCanonicalYaml,
@@ -61,7 +62,12 @@ Preview commands: ${PREVIEW_CLI_COMMANDS.join(", ")}
   humanmax add tool <id> --effect <class> [--dry-run]
   humanmax add eval <id> [--dry-run]
   humanmax test [--format terminal|json]
-  humanmax dev [--format terminal|json]
+  humanmax dev [--tool <id> [--input <json>]] [--format terminal|json]
+
+Try a declared tool through your local application:
+  npm run humanmax -- dev --tool knowledge-read --input '{"query":"demo"}'
+Use trusted projects and synthetic data only. Command arguments may remain in shell history.
+Tool trials exit 1 for review, denial or an unconnected handler.
 
 Exit codes: 0 completed, 1 findings or tests met the failure threshold,
 2 usage or configuration error, 3 pack trust error, 4 internal failure.
@@ -91,8 +97,8 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     }
     const root = findProjectRoot(io.cwd);
     assertPackLockSupported(root);
-    const response = await dispatch(command, parsed.rest, flags, root, parsed.effect);
-    print(io, response, format);
+    const response = await dispatch(command, parsed.rest, flags, root, parsed.effect, parsed.trial);
+    print(io, response, format, parsed);
     if (hasPackTrustFailure(response)) {
       return EXIT_CODES.packTrust;
     }
@@ -123,6 +129,7 @@ async function dispatch(
   flags: Set<string>,
   root: string,
   effect: EffectClass | undefined,
+  trial: ReturnType<typeof parseArgs>["trial"],
 ): Promise<CliResponse> {
   if (command === "doctor") {
     return doctor(root);
@@ -156,12 +163,45 @@ async function dispatch(
   }
   if (command === "dev") {
     const snapshot = snapshotProject(root);
-    const project = validateDeclarations(root, snapshot);
-    const evaluation = evaluate({ ...snapshot, generatorLock: undefined });
+    const project = validateDeclarations(root, snapshot, trial?.id);
+    const evaluation = evaluate({ ...snapshot, generatorLock: trial ? snapshot.generatorLock ?? {} : undefined });
     if (evaluation.findings.some((finding) => finding.result !== "PASS")) {
       return respond("dev", root, "failed", evaluation.findings, evaluation.summary);
     }
     projectPath(root, "src/index.ts");
+    if (trial) {
+      if (snapshot.generatorLock?.files?.["src/registry.ts"]?.class !== "generated") {
+        throw usageError("Tool trials require a generated src/registry.ts receipt. Review the starter before migrating.");
+      }
+      const tool = snapshot.tools.map(value => validate("Tool", value))
+        .find(item => item.ok && item.value.metadata.id === trial.id);
+      if (!tool?.ok) throw usageError("Missing canonical tool declaration");
+      const budgets = project.spec.runtime.defaultBudgets;
+      const outcome = runFixture(root, budgets.timeoutSeconds, {
+        tool: tool.value, budgets, input: trial.input,
+      }) as { status: string; events: string[] };
+      const { events } = outcome;
+      const status = outcome.status === "ok" && isEffectful(tool.value.spec.effectClass)
+        ? "unexpected-write" : outcome.status;
+      const result = status === "review" ? "NEEDS_HUMAN_REVIEW"
+        : status === "unconnected" || status === "unknown" ? "UNKNOWN"
+        : status === "ok" ? "PASS" : "FAIL";
+      const guidance: Record<string, string> = {
+        "unexpected-write": "Unexpected write completion. Inspect the local adapter and application.",
+        review: "Local review required. The gateway held the write.",
+        unconnected: "Implement the handler in src/tools.ts and update its test.",
+        denied: "Invocation denied. Check the registration and run budgets.",
+        error: "Invocation failed. Inspect the local handler and its tests.",
+        ok: "Invocation completed. Add a test for the returned value.",
+      };
+      return respond("dev", root, result === "PASS" ? "completed" : "failed", [{
+        tool: trial.id, effect: tool.value.spec.effectClass, status, events, result,
+        next: guidance[status] ?? "Inspect the local runtime.",
+      }], {
+        pass: Number(result === "PASS"), fail: Number(result === "FAIL"),
+        unknown: Number(result === "UNKNOWN"), needsHumanReview: Number(result === "NEEDS_HUMAN_REVIEW"),
+      });
+    }
     const result = runFixture(root, project.spec.runtime.defaultBudgets.timeoutSeconds);
     return respond("dev", root, "completed", [result]);
   }
@@ -317,7 +357,7 @@ function respond(
   return response;
 }
 
-function print(io: Io, response: CliResponse, format: OutputFormat): void {
+function print(io: Io, response: CliResponse, format: OutputFormat, request?: ReturnType<typeof parseArgs>): void {
   if (format === "json") {
     io.stdout.write(`${JSON.stringify(response)}\n`);
     return;
@@ -325,6 +365,30 @@ function print(io: Io, response: CliResponse, format: OutputFormat): void {
   if (format === "sarif") {
     io.stdout.write(`${JSON.stringify(toSarif(response))}\n`);
     return;
+  }
+  if (request?.command === "add" && response.status === "completed") {
+    const [kind, id] = request.rest;
+    const preview = request.flags.has("--dry-run");
+    const effect = request.effect ? ` --effect ${request.effect}` : "";
+    const next = preview ? `npm run humanmax -- add ${kind} ${id}${effect}`
+      : kind === "tool" ? `npm run humanmax -- dev --tool ${id}`
+      : `Implement evaluate() in evals/${id}.eval.ts, then run npm run humanmax -- test`;
+    io.stdout.write([
+      `${preview ? "Preview · no files written" : "Added"}  ${kind} ${id}${effect}`,
+      ...response.results.map(item => {
+        const file = item as { path: string; ownership: string };
+        return `  ${file.ownership.padEnd(12)} ${file.path}`;
+      }),
+      "", `Next  ${next}`, "",
+    ].join("\n"));
+    return;
+  }
+  if (request?.trial && response.results.length === 1) {
+    const item = response.results[0] as { tool?: string; effect: string; result: string; events: string[]; next: string };
+    if (item.tool === request.trial.id) {
+      io.stdout.write(`${item.tool} · ${item.effect} · ${item.result}\n  ${item.events.join(" → ")}\n  ${item.next}\n`);
+      return;
+    }
   }
   const lines = [
     `${response.command}: ${response.status} pass=${response.summary.pass} fail=${response.summary.fail} unknown=${response.summary.unknown} needsHumanReview=${response.summary.needsHumanReview}`,

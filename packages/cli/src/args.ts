@@ -11,6 +11,7 @@ export type Arguments = {
   flags: Set<string>;
   format: OutputFormat;
   effect?: EffectClass;
+  trial?: { id: string; input: unknown };
 };
 
 export function parseArgs(argv: string[]): Arguments {
@@ -26,7 +27,7 @@ export function parseArgs(argv: string[]): Arguments {
     }
     const [raw, ...parts] = arg.split("=");
     const name = raw === "-h" ? "--help" : raw === "-v" ? "--version" : raw!;
-    if (!booleans.includes(name) && name !== "--format" && name !== "--effect") {
+    if (!booleans.includes(name) && !["--format", "--effect", "--tool", "--input"].includes(name)) {
       throw usageError(`Unknown option: ${name}`);
     }
     if (flags.has(name)) throw usageError(`Duplicate option: ${name}`);
@@ -51,6 +52,22 @@ export function parseArgs(argv: string[]): Arguments {
   if (flags.has("--help") || flags.has("--version")) return result;
   if (!command) throw usageError("Usage: humanmax <command>; use --help for Preview commands.");
   const allowed = new Set(["--format"]);
+  if (command === "dev") {
+    allowed.add("--tool");
+    allowed.add("--input");
+    const id = values.get("--tool");
+    if (!id && flags.has("--input")) throw usageError("--input requires --tool");
+    if (id) {
+      if (!/^[a-z][a-z0-9-]*$/.test(id)) throw usageError("Invalid tool identifier");
+      const text = values.get("--input") ?? "{}";
+      if (Buffer.byteLength(text) > 16384) throw usageError("Sample input exceeds 16 KiB");
+      try {
+        result.trial = { id, input: JSON.parse(text) };
+      } catch {
+        throw usageError("--input requires valid JSON. Use synthetic data only.");
+      }
+    }
+  }
   if (command === "generate") allowed.add("--check");
   if (command === "upgrade" || command === "add") allowed.add("--dry-run");
   if (command === "add") {

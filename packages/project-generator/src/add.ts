@@ -56,7 +56,7 @@ spec:
   gateway: ${gateway}
   inputSchemaRef: "#/schemas/${request.id}-input"
   outputSchemaRef: "#/schemas/${request.id}-output"
-  idempotency: ${idempotency}
+  ${isEffectful(request.effect) ? `resourceScope: ${request.id}\n  ` : ""}idempotency: ${idempotency}
 `;
   const constName = camelName(request.id);
   const existingTools = readTextInside(destination, "src/tools.ts");
@@ -71,11 +71,11 @@ spec:
   const lock = JSON.parse(readTextInside(destination, ".humanmax/generator.lock"));
   const registration = lock.files?.[registryPath];
   if (registration?.class !== "generated" || registration.digest !== fileDigest(registry)
-      || !registry.includes("  return runtime;")) {
+      || !registry.includes("  return runtime;") || !registry.includes("const registerTool:")) {
     throw new Error("Restore src/registry.ts from its generated baseline before adding tools.");
   }
   const updatedRegistry = registry.replace("  return runtime;",
-    `  runtime.registerTool(tools.${constName}, tools.${constName}Handler);\n  return runtime;`);
+    `  registerTool(tools.${constName}, tools.${constName}Handler);\n  return runtime;`);
   const toolsSource = `${existingTools.trimEnd()}
 
 export const ${constName}: Tool = {

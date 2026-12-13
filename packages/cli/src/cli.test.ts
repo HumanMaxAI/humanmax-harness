@@ -60,6 +60,8 @@ test("invalid arguments fail before any project writes", async () => {
   const dest = await project();
   const before = await tree(dest);
   const cases = [
+    ["dev", "--input", "{}"], ["dev", "--tool", "x", "--input", "{"],
+    ["dev", "--tool", "../x"], ["test", "--tool", "x"],
     ["check", "--typo"], ["check", "extra"], ["check", "--dry-run"],
     ["add", "tool", "bad-effect", "--effect", "network"],
     ["add", "tool", "missing-value", "--effect", "--dry-run"],
@@ -138,6 +140,9 @@ test("terminal previews list the planned files", async () => {
   const result = run(["add", "eval", "visible-eval", "--dry-run"], dest);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /evals\/visible-eval.eval.ts/);
+  assert.match(result.stdout, /no files written/);
+  assert.match(result.stdout, /npm run humanmax -- add eval visible-eval/);
+  assert.doesNotMatch(result.stdout, /export const/);
 });
 
 test("dev keeps application logs outside the JSON envelope", async () => {

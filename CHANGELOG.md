@@ -6,7 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-13
 
-- Plan local tool trials and first-run guidance for Preview.
+- Try a declared tool with `humanmax dev --tool <id> --input <json>`. Show runtime events without payloads. Report pending review and unconnected handlers separately.
+- Print startup steps after creation and focused file previews with a next command after `add`.
 - Allow edits to user TypeScript and README prose outside the managed section in new starters. Keep upgrade receipts and check required files.
 - Route added tools and tests through the application registry. Show a mock order and a refund that waits for local review. Older starters need a registry migration before adding tools.
 - Run generated checks on pull requests. Keep detailed JSON off the job summary and document local capture.

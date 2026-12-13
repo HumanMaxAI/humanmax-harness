@@ -39,7 +39,18 @@ if (args.some((arg) => arg.includes("sg-core"))) {
       apply: flags.has("--apply"),
     });
     if (plan.wrote) {
-      process.stdout.write(`Created ${plan.name} in ${plan.destination}\n`);
+      const directory = "'" + plan.destination.replaceAll("'", "'\\''") + "'";
+      process.stdout.write(`Created ${plan.name} in ${plan.destination}
+
+Try the local support example · no API key required
+  cd ${directory}
+  npm install
+  npm start
+
+Expect a mock order and a refund held for review. No refund runs.
+Edit src/index.ts to change the example. Preview your first tool with
+  npm run humanmax -- add tool ticket-update --effect reversible-write --dry-run
+`);
     } else {
       process.stdout.write(plan.files.map((file) => file.path).join("\n") + "\n");
     }

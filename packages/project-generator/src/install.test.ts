@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -92,4 +92,28 @@ test("a generated project installs, links the CLI bin, and passes its own tests"
   assert.equal(report.results[0].template, "tool-agent");
   assert.equal(report.results[0].productionEnforcement, "unconfigured");
   assert.equal(report.results[0].enforcementAdapter, "local-review");
+
+  function trial(id: string, exit: number) {
+    const result = run(["run", "--silent", "humanmax", "--", "dev", "--tool", id,
+      "--input", '{"query":"PRIVATE_SAMPLE"}', "--format", "json"], dest);
+    assert.equal(result.status, exit, detail(id, result));
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_SAMPLE|PRIVATE_OUTPUT/);
+    return JSON.parse(result.stdout);
+  }
+  assert.equal(trial("refund-request", 1).summary.needsHumanReview, 1);
+  const write = trial("ticket-update", 1);
+  assert.equal(write.summary.pass, 0);
+  assert.equal(write.summary.needsHumanReview, 1);
+  assert.deepEqual(write.results[0].events, ["tool.invoked", "tool.review"]);
+  assert.equal(trial("ticket-read", 1).summary.unknown, 1);
+  assert.equal(trial("not-declared", 2).summary.fail, 1);
+  const path = join(dest, "src/tools.ts");
+  const source = readFileSync(path, "utf8");
+  writeFileSync(path, source.replace('throw new Error("Handler not connected: ticket-read");',
+    'console.log(_input); if (Object(_input).query !== "PRIVATE_SAMPLE") throw new Error(); return "PRIVATE_OUTPUT";'));
+  const read = trial("ticket-read", 0);
+  assert.equal(read.summary.pass, 1);
+  assert.deepEqual(read.results[0].events, ["tool.invoked", "tool.completed"]);
+  writeFileSync(path, source.replace("ticket-read-input", "different-input"));
+  assert.match(trial("ticket-read", 2).results[0].message, /matching registration/);
 });

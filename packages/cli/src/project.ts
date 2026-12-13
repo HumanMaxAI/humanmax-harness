@@ -76,7 +76,7 @@ export function snapshotProject(root: string): ProjectSnapshot {
   }
 }
 
-export function validateDeclarations(root: string, snapshot: ProjectSnapshot): HarnessProject {
+export function validateDeclarations(root: string, snapshot: ProjectSnapshot, requestedTool?: string): HarnessProject {
   const checked = validate("HarnessProject", snapshot.project);
   if (!checked.ok) throw usageError(checked.errors.join("; "));
   const project = checked.value;
@@ -104,6 +104,9 @@ export function validateDeclarations(root: string, snapshot: ProjectSnapshot): H
     if (!result.ok) throw usageError(`${path}: ${result.errors.join("; ")}`);
     if (agentIds.has(result.value.metadata.id)) throw usageError(`Duplicate agent: ${result.value.metadata.id}`);
     agentIds.add(result.value.metadata.id);
+    if (requestedTool && result.value.metadata.id === "default" && !result.value.spec.tools.includes(requestedTool)) {
+      throw usageError(`Default agent does not declare ${requestedTool}. Run humanmax doctor to check declarations.`);
+    }
     for (const id of result.value.spec.tools) {
       if (!toolIds.has(id)) throw usageError(`${path} references undeclared tool: ${id}`);
     }
