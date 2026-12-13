@@ -8,7 +8,7 @@ import { generatedPackFiles } from "./pack-lock.ts";
 
 export const PREVIEW_TEMPLATE = "tool-agent" as const;
 export const PREVIEW_PROFILE = "base" as const;
-export const GENERATOR_VERSION = "0.2.1";
+export const GENERATOR_VERSION = "0.3.0";
 
 export function defaultCreateOptions() {
   return {
@@ -279,6 +279,13 @@ That pause is expected. This local demo has no approval inbox.
 - Get the original structured result with \`npm start -- --json\`.
 
 ${managedEnd}
+
+## See what your agent can do
+
+Run \`npm run humanmax -- doctor\` to see declared tools, unfinished starter code and the next step.
+Doctor reads local files. It does not run your tools or verify their behaviour.
+For a prompt you can review and copy, run \`npm run --silent humanmax -- doctor --fix-prompt\`.
+Nothing is sent to a coding assistant. A failed check keeps its original exit code.
 
 ## Make it yours
 

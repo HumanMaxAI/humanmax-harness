@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { readCanonicalYaml, validate, YamlParseError, type HarnessProject } from "@humanmax/contracts";
+import { readCanonicalYaml, validate, YamlParseError, type HarnessProject, type Agent, type Tool } from "@humanmax/contracts";
 import { readProjectSnapshot, type ProjectSnapshot } from "@humanmax/project-generator";
 import { usageError } from "./errors.ts";
 
@@ -77,6 +77,10 @@ export function snapshotProject(root: string): ProjectSnapshot {
 }
 
 export function validateDeclarations(root: string, snapshot: ProjectSnapshot, requestedTool?: string): HarnessProject {
+  return inspectDeclarations(root, snapshot, requestedTool).project;
+}
+
+export function inspectDeclarations(root: string, snapshot: ProjectSnapshot, requestedTool?: string) {
   const checked = validate("HarnessProject", snapshot.project);
   if (!checked.ok) throw usageError(checked.errors.join("; "));
   const project = checked.value;
@@ -85,18 +89,21 @@ export function validateDeclarations(root: string, snapshot: ProjectSnapshot, re
     throw usageError("Preview supports TypeScript tool-agent with the base profile only");
   }
   // These IDs are only a cross-reference check, never an execution registry.
+  const tools: Tool[] = [];
   const toolIds = new Set<string>();
   for (const declaration of snapshot.tools) {
     const tool = validate("Tool", declaration);
     if (!tool.ok) throw usageError(tool.errors.join("; "));
     if (toolIds.has(tool.value.metadata.id)) throw usageError(`Duplicate tool: ${tool.value.metadata.id}`);
     toolIds.add(tool.value.metadata.id);
+    tools.push(tool.value);
   }
   const dir = projectPath(root, ".humanmax/agents");
   if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw usageError("Missing .humanmax/agents directory");
   const files = readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort();
   if (!files.length || files.length > MAX_DECLARATIONS) throw usageError("Expected 1–256 agent declarations");
   const agentIds = new Set<string>();
+  let defaultAgent: Agent | undefined;
   for (const name of files) {
     const path = `.humanmax/agents/${name}`;
     const text = readProjectFile(root, path);
@@ -104,6 +111,7 @@ export function validateDeclarations(root: string, snapshot: ProjectSnapshot, re
     if (!result.ok) throw usageError(`${path}: ${result.errors.join("; ")}`);
     if (agentIds.has(result.value.metadata.id)) throw usageError(`Duplicate agent: ${result.value.metadata.id}`);
     agentIds.add(result.value.metadata.id);
+    if (result.value.metadata.id === "default") defaultAgent = result.value;
     if (requestedTool && result.value.metadata.id === "default" && !result.value.spec.tools.includes(requestedTool)) {
       throw usageError(`Default agent does not declare ${requestedTool}. Run humanmax doctor to check declarations.`);
     }
@@ -111,8 +119,8 @@ export function validateDeclarations(root: string, snapshot: ProjectSnapshot, re
       if (!toolIds.has(id)) throw usageError(`${path} references undeclared tool: ${id}`);
     }
   }
-  if (!agentIds.has("default")) throw usageError("Preview requires the default agent declaration");
-  return project;
+  if (!defaultAgent) throw usageError("Preview requires the default agent declaration");
+  return { project, tools, defaultAgent };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

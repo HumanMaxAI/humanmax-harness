@@ -483,3 +483,57 @@ test("manual changelog notes pass checks and unsafe logs stop add before writes"
   assert.notEqual(run(args, dest).status, 0);
   assert.deepEqual(await tree(dest), before);
 });
+
+test("doctor separates declared tools, static stub hints and runtime evidence", async () => {
+  const dest = await project();
+  const add = run(["add", "tool", "private-ticket", "--effect", "irreversible-write"], dest);
+  assert.equal(add.status, 0, add.stderr);
+  await writeFile(join(dest, "src/index.ts"), 'throw new Error("NEVER_EXECUTE");\n');
+  const before = await tree(dest);
+  const report = run(["doctor"], dest);
+  assert.equal(report.status, 0, report.stderr);
+  assert.match(report.stdout, /private-ticket .*irreversible.*requires the action gateway.*placeholder code found/);
+  assert.match(report.stdout, /tests\/private-ticket.test.ts/);
+  assert.match(report.stdout, /No tools were run/);
+  assert.match(report.stdout, /owner fields/);
+  assert.match(report.stdout, /review date/);
+  const json = run(["doctor", "--fix-prompt", "--format", "json"], dest);
+  const info = JSON.parse(json.stdout).results[0];
+  assert.equal(info.tools.length, 3);
+  assert.equal(info.tools.find((tool: {id: string}) => tool.id === "private-ticket").handler, "stub-found");
+  const prompt = run(["doctor", "--fix-prompt"], dest);
+  assert.equal(prompt.stdout.trim(), info.fixPrompt);
+  assert.match(prompt.stdout, /generated stub/);
+  assert.doesNotMatch(prompt.stdout, /private-ticket|NEVER_EXECUTE/);
+  assert.ok(!prompt.stdout.includes(dest));
+  assert.deepEqual(await tree(dest), before);
+  const source = join(dest, "src/tools.ts");
+  await writeFile(source, (await readFile(source, "utf8")).replace("Handler not connected:", "Custom handler:"));
+  const edited = JSON.parse(run(["doctor", "--format", "json"], dest).stdout);
+  assert.ok(edited.results[0].tools.every((tool: {handler: string}) => tool.handler === "unverified"));
+  assert.equal(edited.results[0].fixPrompt, undefined);
+});
+
+test("doctor prompts keep errors blocking and exclude untrusted file contents", async () => {
+  const dest = await project();
+  const path = join(dest, ".humanmax/agents/default.agent.yaml");
+  const original = await readFile(path, "utf8");
+  await writeFile(path, original.replace("- knowledge-read", "- private-missing-tool"));
+  const invalid = run(["doctor", "--fix-prompt"], dest);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stdout, /Match each tool ID/);
+  assert.doesNotMatch(invalid.stdout, /private-missing-tool/);
+  await writeFile(path, original.replace("    - knowledge-read\n", ""));
+  const drift = run(["doctor"], dest);
+  assert.equal(drift.status, 1);
+  assert.match(drift.stdout, /outside default agent/);
+  assert.match(drift.stdout, /HMX-GEN-001/);
+  assert.match(drift.stdout, /upgrade --dry-run/);
+  const pack = join(dest, ".humanmax/packs.lock");
+  await writeFile(pack, (await readFile(pack, "utf8")).replace(/digest: sha256:[0-9a-f]+/, "digest: sha256:" + "0".repeat(64)));
+  const blocked = run(["doctor", "--fix-prompt"], dest);
+  assert.equal(blocked.status, 3);
+  assert.match(blocked.stdout, /trusted copy/);
+  assert.doesNotMatch(blocked.stdout, /0{64}/);
+  assert.equal(run(["check", "--fix-prompt"], dest).status, 2);
+});

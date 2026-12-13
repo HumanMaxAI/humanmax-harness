@@ -6,7 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-13
 
-- Plan a local tool overview, guided diagnostics and copyable repair prompts.
+- Show declared tool effects, default agent access, starter handler stubs and owner reminders in `doctor`. Use `doctor --fix-prompt` for local guidance without uploading project data.
+- Prepare 0.3.0 of Core, generator, CLI, bootstrap and the humanmax wrapper. Keep contracts, findings and runtime on 0.2.0.
 - Start new projects with an editable CHANGELOG.md. Preview and record tool and eval stubs under Unreleased. Preserve manual notes and release history.
 - Offer a default project folder in interactive terminals. Show a local order demo with lookup-only mode and JSON output.
 - Guide interactive tool selection in plain English regardless of terminal language. Label files by who can edit them. Preview changes before showing the write command. Scripts still require an explicit effect.

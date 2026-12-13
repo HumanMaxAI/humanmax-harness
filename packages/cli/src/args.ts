@@ -18,7 +18,7 @@ export function parseArgs(argv: string[]): Arguments {
   const flags = new Set<string>();
   const values = new Map<string, string>();
   const positionals: string[] = [];
-  const booleans = ["--help", "--version", "--check", "--dry-run", "--apply"];
+  const booleans = ["--help", "--version", "--check", "--dry-run", "--apply", "--fix-prompt"];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (!arg.startsWith("-")) {
@@ -52,6 +52,7 @@ export function parseArgs(argv: string[]): Arguments {
   if (flags.has("--help") || flags.has("--version")) return result;
   if (!command) throw usageError("Usage: humanmax <command>; use --help for Preview commands.");
   const allowed = new Set(["--format"]);
+  if (command === "doctor") allowed.add("--fix-prompt");
   if (command === "dev") {
     allowed.add("--tool");
     allowed.add("--input");

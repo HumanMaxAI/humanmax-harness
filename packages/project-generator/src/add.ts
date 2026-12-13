@@ -37,6 +37,16 @@ function camelName(id: string): string {
   return `${camel}Tool`;
 }
 
+function handlerStub(id: string): string {
+  return `export async function ${camelName(id)}Handler(_input: unknown): Promise<unknown> {
+  throw new Error("Handler not connected: ${id}");
+}`;
+}
+
+export function containsHandlerStub(source: string, id: string): boolean {
+  return /^[a-z][a-z0-9-]*$/.test(id) && source.includes(handlerStub(id));
+}
+
 export function addTool(request: AddToolRequest): GeneratePlan {
   assertIdentifier(request.id);
   const destination = request.destination;
@@ -91,9 +101,7 @@ export const ${constName}: Tool = {
   },
 };
 
-export async function ${constName}Handler(_input: unknown): Promise<unknown> {
-  throw new Error("Handler not connected: ${request.id}");
-}
+${handlerStub(request.id)}
 `;
   const testSource = `import assert from "node:assert/strict";
 import { test } from "node:test";

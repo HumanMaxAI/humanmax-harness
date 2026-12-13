@@ -30,7 +30,8 @@ import {
 } from "./errors.ts";
 import { toSarif } from "./sarif.ts";
 import { packageVersions } from "./versions.ts";
-import { projectPath, readProjectFile, snapshotProject, validateDeclarations } from "./project.ts";
+import { inspectDeclarations, projectPath, readProjectFile, snapshotProject, validateDeclarations } from "./project.ts";
+import { doctorReport, renderDoctor, repairPrompt } from "./doctor.ts";
 import { runFixture } from "./fixture.ts";
 import { runEvals } from "./evals.ts";
 import { parseArgs, type OutputFormat } from "./args.ts";
@@ -55,7 +56,8 @@ const usage = `Usage: humanmax <command>
 
 Preview commands: ${PREVIEW_CLI_COMMANDS.join(", ")}
 
-  humanmax doctor [--format terminal|json]
+  humanmax doctor [--fix-prompt] [--format terminal|json]
+    Show declared tools or print a local prompt for your coding assistant.
   humanmax check [--format terminal|json|sarif]
   humanmax generate --check [--format terminal|json|sarif]
   humanmax upgrade --dry-run [--format terminal|json]
@@ -108,6 +110,10 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     const failure = error instanceof YamlParseError ? usageError(error.message) : error;
     const code = exitCodeForError(failure);
     const message = stripAnsi(errorMessage(failure));
+    if (request?.flags.has("--fix-prompt") && request.format === "terminal") {
+      io.stdout.write(repairPrompt(code === EXIT_CODES.packTrust ? "pack" : "configuration") + "\n");
+      return code;
+    }
     io.stderr.write(`${message}\n`);
     if (request?.format === "json") {
       const response: CliResponse = {
@@ -133,7 +139,7 @@ async function dispatch(
   trial: ReturnType<typeof parseArgs>["trial"],
 ): Promise<CliResponse> {
   if (command === "doctor") {
-    return doctor(root);
+    return doctor(root, flags.has("--fix-prompt"));
   }
   if (command === "check") {
     return runCheck(root, "check");
@@ -248,17 +254,18 @@ function runAdd(
   return respond("add tool", root, "completed", plan.files);
 }
 
-function doctor(root: string): CliResponse {
+function doctor(root: string, includePrompt: boolean): CliResponse {
   const snapshot = snapshotProject(root);
   const evaluation = evaluate({ ...snapshot, generatorLock: snapshot.generatorLock ?? {} });
-  let project;
+  let declarations;
   let diagnostic;
   try {
-    project = validateDeclarations(root, snapshot);
+    declarations = inspectDeclarations(root, snapshot);
   } catch (error) {
     if (exitCodeForError(error) !== EXIT_CODES.usage && !(error instanceof YamlParseError)) throw error;
     diagnostic = { result: "FAIL", message: errorMessage(error) };
   }
+  const project = declarations?.project;
   const summary = { ...evaluation.summary };
   if (diagnostic) summary.fail += 1;
   return respond("doctor", root,
@@ -269,6 +276,7 @@ function doctor(root: string): CliResponse {
       productionEnforcement: project?.spec.runtime.productionEnforcement ?? "unknown",
       enforcementAdapter: project?.spec.runtime.enforcementAdapter ?? "unknown",
       versions: packageVersions(),
+      ...doctorReport(root, declarations, evaluation.findings, includePrompt),
     }, ...evaluation.findings, ...(diagnostic ? [diagnostic] : [])], summary);
 }
 
@@ -365,6 +373,10 @@ function print(io: Io, response: CliResponse, format: OutputFormat, request?: Re
   }
   if (format === "sarif") {
     io.stdout.write(`${JSON.stringify(toSarif(response))}\n`);
+    return;
+  }
+  if (request?.command === "doctor") {
+    io.stdout.write(renderDoctor(response, request.flags.has("--fix-prompt")));
     return;
   }
   if (request?.command === "add" && response.status === "completed") {
