@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-14
 
-- Plan compatible release previews for npm 11 and npm 12.
+- Read workspace versions from npm 11 and npm 12 JSON during release preflight. Reject malformed versions before publishing.
 
 ## [Unreleased] - 2026-12-13
 

@@ -176,3 +176,38 @@ test("an invisible successful publication retains bounded redacted npm diagnosti
     return true;
   });
 });
+
+test("npm 12 nested workspace metadata produces a dry run without writes", async () => {
+  const messages = [];
+  await publishWorkspaces({
+    names, dryRun: true, log: message => messages.push(message),
+    run(args) {
+      assert.deepEqual(args, ["pkg", "get", "version", "--json", "-w", "@humanmax/cli"]);
+      return { status: 0, stdout: JSON.stringify({ "@humanmax/cli": { version: "0.3.0" } }) };
+    },
+    async lookup(name, version) {
+      assert.equal(name, "@humanmax/cli");
+      assert.equal(version, "0.3.0");
+      return false;
+    },
+  });
+  assert.deepEqual(messages, ["would publish @humanmax/cli@0.3.0"]);
+});
+
+test("malformed nested metadata stops before registry access or publication", async () => {
+  for (const data of [
+    { "@humanmax/core": { version: "0.3.0" } },
+    { "@humanmax/cli": { version: "latest" } },
+    { "@humanmax/cli": { version: ["0.3.0"] } },
+    { "@humanmax/cli": null },
+  ]) {
+    await assert.rejects(publishWorkspaces({
+      names,
+      run(args) {
+        assert.equal(args[0], "pkg");
+        return { status: 0, stdout: JSON.stringify(data) };
+      },
+      async lookup() { assert.fail("unexpected registry access"); },
+    }), /could not read version/);
+  }
+});
