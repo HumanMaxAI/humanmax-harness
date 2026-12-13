@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 2026-12-13
+
+- Plan Preview file ownership and application registration fixes.
+
 ## [Unreleased] - 2026-11-01
 
 ### Fixed
