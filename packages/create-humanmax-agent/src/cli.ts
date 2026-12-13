@@ -60,7 +60,7 @@ Try the local support example · no API key required
   npm start
 
 The demo looks up a fake order and stops before issuing a refund.
-Try just the lookup with npm start -- lookup. 中文演示请运行 npm start -- --zh
+Try just the lookup with npm start -- lookup.
 
 When you want to add a feature, preview the files first
   npm run humanmax -- add tool ticket-update --effect reversible-write --dry-run

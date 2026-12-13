@@ -18,7 +18,7 @@ export function parseArgs(argv: string[]): Arguments {
   const flags = new Set<string>();
   const values = new Map<string, string>();
   const positionals: string[] = [];
-  const booleans = ["--help", "--version", "--check", "--dry-run", "--apply", "--zh"];
+  const booleans = ["--help", "--version", "--check", "--dry-run", "--apply"];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (!arg.startsWith("-")) {
@@ -74,7 +74,6 @@ export function parseArgs(argv: string[]): Arguments {
     allowed.add("--apply");
     if (result.rest[0] === "tool") {
       allowed.add("--effect");
-      allowed.add("--zh");
     }
   }
   for (const flag of flags) {

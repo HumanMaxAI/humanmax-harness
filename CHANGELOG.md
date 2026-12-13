@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 ## [Unreleased] - 2026-12-13
 
 - Offer a default project folder in interactive terminals. Show a local order demo with lookup-only mode and JSON output.
-- Guide interactive tool selection in plain English. Preview changes before showing the write command. Scripts still require an explicit effect.
+- Guide interactive tool selection in plain English regardless of terminal language. Label files by who can edit them. Preview changes before showing the write command. Scripts still require an explicit effect.
 - Try a declared tool with `humanmax dev --tool <id> --input <json>`. Show runtime events without payloads. Report pending review and unconnected handlers separately.
 - Print startup steps after creation and focused file previews with a next command after `add`.
 - Allow edits to user TypeScript and README prose outside the managed section in new starters. Keep upgrade receipts and check required files.

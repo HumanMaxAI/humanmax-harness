@@ -266,7 +266,6 @@ The agent looks up an order. It asks for a refund, then stops before money could
 That pause is expected. This local demo has no approval inbox.
 
 - Just look up the order with \`npm start -- lookup\`.
-- 中文演示请运行 \`npm start -- --zh\`。只查订单请运行 \`npm start -- lookup --zh\`。
 - Get the original structured result with \`npm start -- --json\`.
 
 ${managedEnd}
@@ -274,7 +273,6 @@ ${managedEnd}
 ## Make it yours
 
 Try \`npm run humanmax -- add tool ticket-update\` in an interactive terminal.
-中文引导请运行 \`npm run humanmax -- add tool ticket-update --zh\`。
 Choose what the tool can do. The first command only shows a preview.
 Read the file list before running the suggested command. Press Enter to cancel.
 
@@ -603,10 +601,9 @@ export async function runFixture() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  const zh = args.includes("--zh") || /^zh/i.test(process.env.LC_ALL || process.env.LANG || "");
   const lookup = args.includes("lookup");
-  if (args.some(arg => !["lookup", "--zh", "--json"].includes(arg))) {
-    console.error("Usage: npm start -- [lookup] [--zh] [--json]");
+  if (args.some(arg => !["lookup", "--json"].includes(arg))) {
+    console.error("Usage: npm start -- [lookup] [--json]");
     process.exitCode = 2;
   } else {
     const result = lookup ? await startExample().then(({ read, didWrite }) => ({
@@ -617,21 +614,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (args.includes("--json") || (!process.stdout.isTTY && args.length === 0)) {
       console.log(JSON.stringify(result));
     } else if (!expected) {
-      console.error(zh ? "演示结果与预期不符，请运行 npm test 检查。" : "Unexpected demo result. Run npm test to investigate.");
+      console.error("Unexpected demo result. Run npm test to investigate.");
       console.error(JSON.stringify({ read: result.read, write: result.write, writeExecuted: result.writeExecuted }));
     } else {
-      console.log(zh ? "模拟客服 · 只使用本地样例数据" : "Support demo · local sample data");
-      console.log(zh ? "1  已查到模拟订单。" : "1  Found the sample order.");
-      if (lookup) {
-        console.log(zh ? "2  只查订单，没有申请退款。" : "2  Lookup only. No refund requested.");
-      } else {
-        console.log(zh ? "2  退款需要人工确认，已暂停。没有退款，也没有待办需要处理。"
-          : "2  A refund needs human review. The demo stopped before issuing it. Nothing to approve here.");
-      }
-      console.log(zh ? "下一步  " + (lookup ? "npm start -- --zh" : "npm start -- lookup --zh")
-        : "Try next  " + (lookup ? "npm start" : "npm start -- lookup"));
-      console.log(zh ? "添加自己的工具  npm run humanmax -- add tool ticket-update --zh"
-        : "Try your own tool  npm run humanmax -- add tool ticket-update");
+      console.log("Support demo · local sample data");
+      console.log("1  Found the sample order.");
+      console.log(lookup
+        ? "2  Lookup only. No refund requested."
+        : "2  Refunds need human review. The demo stopped before issuing a refund.");
+      console.log("Try next  " + (lookup ? "npm start" : "npm start -- lookup"));
+      console.log("Try your own tool  npm run humanmax -- add tool ticket-update");
     }
     if (!expected) process.exitCode = 1;
   }
