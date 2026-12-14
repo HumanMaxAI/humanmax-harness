@@ -79,10 +79,12 @@ export async function publishWorkspaces({
     throw new Error("verificationAttempts must be a positive integer");
   }
   function workspaceVersion(name) {
-    const result = run(["pkg", "get", "version", "-w", name]);
+    const result = run(["pkg", "get", "version", "--json", "-w", name]);
     let parsed;
     try { parsed = JSON.parse(result.stdout); } catch { /* fail below */ }
-    const version = typeof parsed === "string" ? parsed : parsed?.[name];
+    // npm 11 returns a version string per workspace. npm 12 returns an object.
+    const workspace = typeof parsed === "string" ? parsed : parsed?.[name];
+    const version = typeof workspace === "string" ? workspace : workspace?.version;
     if (result.status !== 0 || typeof version !== "string" || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version)) {
       throw new Error(`could not read version for ${name}`);
     }

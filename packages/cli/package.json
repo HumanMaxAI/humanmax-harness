@@ -1,6 +1,6 @@
 {
   "name": "@humanmax/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Project-pinned humanmax CLI for generated HumanMax Agent Harness projects.",
@@ -41,7 +41,7 @@
   },
   "dependencies": {
     "@humanmax/contracts": "^0.2.0",
-    "@humanmax/core": "^0.2.0",
-    "@humanmax/project-generator": "^0.2.0"
+    "@humanmax/core": "0.3.0",
+    "@humanmax/project-generator": "0.3.0"
   }
 }

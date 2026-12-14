@@ -5,7 +5,7 @@ export type {
   GeneratePlan,
   GenerateRequest,
 } from "./generate.ts";
-export { addEval, addTool } from "./add.ts";
+export { addEval, addTool, containsHandlerStub } from "./add.ts";
 export type { AddRequest, AddToolRequest } from "./add.ts";
 export { planUpgrade } from "./upgrade.ts";
 export type { UpgradeAction, UpgradeFile, UpgradePlan } from "./upgrade.ts";

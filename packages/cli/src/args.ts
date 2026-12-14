@@ -11,13 +11,14 @@ export type Arguments = {
   flags: Set<string>;
   format: OutputFormat;
   effect?: EffectClass;
+  trial?: { id: string; input: unknown };
 };
 
 export function parseArgs(argv: string[]): Arguments {
   const flags = new Set<string>();
   const values = new Map<string, string>();
   const positionals: string[] = [];
-  const booleans = ["--help", "--version", "--check", "--dry-run", "--apply"];
+  const booleans = ["--help", "--version", "--check", "--dry-run", "--apply", "--fix-prompt"];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (!arg.startsWith("-")) {
@@ -26,7 +27,7 @@ export function parseArgs(argv: string[]): Arguments {
     }
     const [raw, ...parts] = arg.split("=");
     const name = raw === "-h" ? "--help" : raw === "-v" ? "--version" : raw!;
-    if (!booleans.includes(name) && name !== "--format" && name !== "--effect") {
+    if (!booleans.includes(name) && !["--format", "--effect", "--tool", "--input"].includes(name)) {
       throw usageError(`Unknown option: ${name}`);
     }
     if (flags.has(name)) throw usageError(`Duplicate option: ${name}`);
@@ -51,11 +52,30 @@ export function parseArgs(argv: string[]): Arguments {
   if (flags.has("--help") || flags.has("--version")) return result;
   if (!command) throw usageError("Usage: humanmax <command>; use --help for Preview commands.");
   const allowed = new Set(["--format"]);
+  if (command === "doctor") allowed.add("--fix-prompt");
+  if (command === "dev") {
+    allowed.add("--tool");
+    allowed.add("--input");
+    const id = values.get("--tool");
+    if (!id && flags.has("--input")) throw usageError("--input requires --tool");
+    if (id) {
+      if (!/^[a-z][a-z0-9-]*$/.test(id)) throw usageError("Invalid tool identifier");
+      const text = values.get("--input") ?? "{}";
+      if (Buffer.byteLength(text) > 16384) throw usageError("Sample input exceeds 16 KiB");
+      try {
+        result.trial = { id, input: JSON.parse(text) };
+      } catch {
+        throw usageError("--input requires valid JSON. Use synthetic data only.");
+      }
+    }
+  }
   if (command === "generate") allowed.add("--check");
   if (command === "upgrade" || command === "add") allowed.add("--dry-run");
   if (command === "add") {
     allowed.add("--apply");
-    if (result.rest[0] === "tool") allowed.add("--effect");
+    if (result.rest[0] === "tool") {
+      allowed.add("--effect");
+    }
   }
   for (const flag of flags) {
     if (!allowed.has(flag)) throw usageError(`${flag} is not supported for ${command}`);
@@ -76,7 +96,13 @@ export function parseArgs(argv: string[]): Arguments {
     if (kind === "tool") {
       const effect = values.get("--effect");
       if (!effect || !(EFFECT_CLASSES as readonly string[]).includes(effect)) {
-        throw usageError(`--effect requires one of: ${EFFECT_CLASSES.join(", ")}`);
+        throw usageError(`Choose what the tool does. No files changed.
+  read                Look up information
+  compute             Calculate a value locally
+  reversible-write    Edit something you can restore
+  irreversible-write  Send a message or make a permanent change
+Choose one of the four values above. Example for a lookup only
+  npm run humanmax -- add tool ${id} --effect read --dry-run`);
       }
       result.effect = effect as EffectClass;
     }

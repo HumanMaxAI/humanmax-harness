@@ -1,11 +1,13 @@
 #!/usr/bin/env node
+import { createInterface } from "node:readline/promises";
 import { basename, resolve } from "node:path";
 import { generateProject } from "@humanmax/project-generator";
 
 const usage = `Usage: create-humanmax-agent <directory> [--defaults] [--dry-run] [--apply]
 
-Preview bootstrap: TypeScript tool-agent, base profile, assisted autonomy.
-Does not write sg-core, production enforcement, or a second tool registry.
+Try a mock order lookup and refund locally. No API key required.
+Example: npm create humanmax-agent@latest my-agent
+In an interactive terminal, omit the directory to choose a name.
 
   --defaults   Use the Preview path (no wizard). Implied when no other profile is requested.
   --dry-run    Print the file plan without writing.
@@ -21,6 +23,16 @@ const positionals = args.filter((arg) => !arg.startsWith("-"));
 if (flags.has("-h") || flags.has("--help")) {
   process.stdout.write(usage);
   process.exit(0);
+}
+
+if (args.length === 0 && process.stdin.isTTY && process.stdout.isTTY) {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await prompt.question("New project folder [my-agent] ");
+    positionals.push(answer.trim() || "my-agent");
+  } finally {
+    prompt.close();
+  }
 }
 
 if (args.some((arg) => arg.includes("sg-core"))) {
@@ -39,7 +51,20 @@ if (args.some((arg) => arg.includes("sg-core"))) {
       apply: flags.has("--apply"),
     });
     if (plan.wrote) {
-      process.stdout.write(`Created ${plan.name} in ${plan.destination}\n`);
+      const directory = "'" + plan.destination.replaceAll("'", "'\\''") + "'";
+      process.stdout.write(`Created ${plan.name} in ${plan.destination}
+
+Try the local support example · no API key required
+  cd ${directory}
+  npm install
+  npm start
+
+The demo looks up a fake order and stops before issuing a refund.
+Try just the lookup with npm start -- lookup.
+
+When you want to add a feature, preview the files first
+  npm run humanmax -- add tool ticket-update --effect reversible-write --dry-run
+`);
     } else {
       process.stdout.write(plan.files.map((file) => file.path).join("\n") + "\n");
     }

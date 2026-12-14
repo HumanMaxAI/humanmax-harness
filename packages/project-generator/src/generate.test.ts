@@ -27,7 +27,9 @@ test("named projects include actionable starter and security documentation", asy
   const lock = JSON.parse(await readFile(join(destination, ".humanmax/generator.lock"), "utf8"));
 
   assert.match(readme, /^# sanguo-yanyi\n/);
-  assert.match(readme, /default entry point runs a gateway fixture/);
+  assert.match(readme, /npm install\nnpm start/);
+  assert.match(readme, /npm start -- lookup/);
+  assert.match(readme, /Show me the dry run first/);
   assert.match(readme, /\[SECURITY\.md\]\(\.\/SECURITY\.md\)/);
   assert.match(security, /^# Security for sanguo-yanyi\n/);
   assert.match(security, /Private reporting channel: not configured/);
@@ -46,7 +48,7 @@ test("default output installs published runtime dependencies without a checkout"
     "@humanmax/contracts": "0.2.0",
     "@humanmax/runtime-harness": "0.2.0",
   });
-  assert.equal(manifest.devDependencies["@humanmax/cli"], "0.2.0");
+  assert.equal(manifest.devDependencies["@humanmax/cli"], "0.3.0");
   assert.equal(manifest.devDependencies.typescript, "5.9.2");
   assert.equal(manifest.engines.node, ">=26");
   assert.equal(manifest.devDependencies["@types/node"], "26.6.6");
@@ -60,7 +62,11 @@ test("default output installs published runtime dependencies without a checkout"
   assert.equal(tsconfig.compilerOptions.outDir, "dist");
   assert.equal(tsconfig.compilerOptions.rewriteRelativeImportExtensions, true);
   assert.match(files.find(f => f.path === "evals/gateway.eval.ts")!.contents, /export async function evaluate/);
-  assert.match(files.find(f => f.path === ".github/workflows/humanmax.yml")!.contents, /node-version: 26/);
+  const workflow = files.find(f => f.path === ".github/workflows/humanmax.yml")!.contents;
+  assert.match(workflow, /node-version: 26/);
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /GITHUB_STEP_SUMMARY/);
+  assert.doesNotMatch(workflow, /pull_request_target|upload-artifact/);
 });
 
 test("dry-run reports files and writes nothing", async () => {

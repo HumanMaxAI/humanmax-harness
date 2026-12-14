@@ -1,3 +1,4 @@
+import { MAX_PACK_FILE_BYTES, readTextInside } from "./safe-fs.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -36,6 +37,16 @@ function camelName(id: string): string {
   return `${camel}Tool`;
 }
 
+function handlerStub(id: string): string {
+  return `export async function ${camelName(id)}Handler(_input: unknown): Promise<unknown> {
+  throw new Error("Handler not connected: ${id}");
+}`;
+}
+
+export function containsHandlerStub(source: string, id: string): boolean {
+  return /^[a-z][a-z0-9-]*$/.test(id) && source.includes(handlerStub(id));
+}
+
 export function addTool(request: AddToolRequest): GeneratePlan {
   assertIdentifier(request.id);
   const destination = request.destination;
@@ -55,13 +66,26 @@ spec:
   gateway: ${gateway}
   inputSchemaRef: "#/schemas/${request.id}-input"
   outputSchemaRef: "#/schemas/${request.id}-output"
-  idempotency: ${idempotency}
+  ${isEffectful(request.effect) ? `resourceScope: ${request.id}\n  ` : ""}idempotency: ${idempotency}
 `;
   const constName = camelName(request.id);
-  const toolsPath = join(destination, "src/tools.ts");
-  const existingTools = existsSync(toolsPath)
-    ? readFileSync(toolsPath, "utf8")
-    : `import type { Tool } from "@humanmax/contracts";\n`;
+  const existingTools = readTextInside(destination, "src/tools.ts");
+  if (existingTools.includes(`export const ${constName}:`)) {
+    throw new Error(`Tool name collision: ${constName}`);
+  }
+  const registryPath = "src/registry.ts";
+  if (!existsSync(join(destination, registryPath))) {
+    throw new Error("Missing src/registry.ts. Review the new starter before adding tools.");
+  }
+  const registry = readTextInside(destination, registryPath);
+  const lock = JSON.parse(readTextInside(destination, ".humanmax/generator.lock"));
+  const registration = lock.files?.[registryPath];
+  if (registration?.class !== "generated" || registration.digest !== fileDigest(registry)
+      || !registry.includes("  return runtime;") || !registry.includes("const registerTool:")) {
+    throw new Error("Restore src/registry.ts from its generated baseline before adding tools.");
+  }
+  const updatedRegistry = registry.replace("  return runtime;",
+    `  registerTool(tools.${constName}, tools.${constName}Handler);\n  return runtime;`);
   const toolsSource = `${existingTools.trimEnd()}
 
 export const ${constName}: Tool = {
@@ -76,54 +100,77 @@ export const ${constName}: Tool = {
     ${isEffectful(request.effect) ? `resourceScope: "${request.id}",\n    ` : ""}idempotency: "${idempotency}",
   },
 };
+
+${handlerStub(request.id)}
 `;
   const testSource = `import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRuntime, LocalReviewAdapter } from "@humanmax/runtime-harness";
-import { ${constName} } from "../src/tools.ts";
+import { createApplication } from "../src/index.ts";
 
-test("${request.id} stays on the action gateway", async () => {
-  let executed = false;
-  const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
-  runtime.registerTool(${constName}, async () => {
-    executed = true;
-    return { ok: true };
-  });
+test("${request.id} uses the application gateway", async () => {
+  const runtime = createApplication();
   const run = runtime.startRun({
     agentId: "default",
     budgets: { maxSteps: 4, maxToolCalls: 2, timeoutSeconds: 30 },
   });
-  const result = await runtime.invokeTool(run.id, "${request.id}", {});
-  ${
-    isEffectful(request.effect)
-      ? `assert.equal(result.status, "review");
-  assert.equal(executed, false);`
-      : `assert.equal(result.status, "ok");
-  assert.equal(executed, true);`
-  }
+  const invocation = runtime.invokeTool(run.id, "${request.id}", {});
+  ${isEffectful(request.effect)
+    ? 'assert.equal((await invocation).status, "review");'
+    : `await assert.rejects(invocation, /Handler not connected: ${request.id}/);`}
 });
 `;
 
   const files: GenerateFile[] = [
+    file(registryPath, "generated", updatedRegistry),
     file(yamlPath, "canonical", yaml),
     file("src/tools.ts", "user-owned", toolsSource),
     file(`tests/${request.id}.test.ts`, "user-owned", testSource),
   ];
 
-  const agentPath = join(destination, ".humanmax/agents/default.agent.yaml");
-  if (existsSync(agentPath)) {
-    const agent = readFileSync(agentPath, "utf8");
-    if (!agent.includes(`- ${request.id}`)) {
-      files.push(
-        file(
-          ".humanmax/agents/default.agent.yaml",
-          "canonical",
-          agent.replace(/tools:\n/, `tools:\n    - ${request.id}\n`),
-        ),
-      );
-    }
+  const agentPath = ".humanmax/agents/default.agent.yaml";
+  const agent = readTextInside(destination, agentPath);
+  if (lock.files?.[agentPath]?.digest !== fileDigest(agent) || !agent.includes("  tools:\n")) {
+    throw new Error("Review changes to the default agent before adding tools.");
+  }
+  if (!agent.split("\n").includes(`    - ${request.id}`)) {
+    files.push(file(agentPath, "canonical",
+      agent.replace("  tools:\n", `  tools:\n    - ${request.id}\n`)));
   }
 
+  return planAddition(request, files, `Added a stub for the \`${request.id}\` tool (\`${request.effect}\`).`);
+}
+
+export function addEval(request: AddRequest): GeneratePlan {
+  assertIdentifier(request.id);
+  const destination = request.destination;
+  const path = `evals/${request.id}.eval.ts`;
+  if (existsSync(join(destination, path)) && !request.apply) {
+    throw new Error(`Eval already exists: ${request.id}`);
+  }
+  const contents = `export const ${camelName(request.id).replace(/Tool$/, "Eval")} = {
+  id: "${request.id}",
+  resultWhenFailed: "FAIL",
+  note: "Harness cannot rewrite FAIL, UNKNOWN, or NEEDS_HUMAN_REVIEW to PASS.",
+};
+`;
+  return planAddition(request, [file(path, "user-owned", contents)],
+    `Added a stub for the \`${request.id}\` eval.`);
+}
+
+function planAddition(request: AddRequest, files: GenerateFile[], note: string): GeneratePlan {
+  const { destination } = request;
+  const lockPath = ".humanmax/generator.lock";
+  if (existsSync(join(destination, lockPath))) {
+    const lock = JSON.parse(readTextInside(destination, lockPath));
+    if (lock.files?.["CHANGELOG.md"]?.class === "user-owned") {
+      const current = readTextInside(destination, "CHANGELOG.md");
+      const updated = recordChange(current, note);
+      if (Buffer.byteLength(updated) > MAX_PACK_FILE_BYTES) {
+        throw new Error("Archive older releases before adding more entries to CHANGELOG.md.");
+      }
+      files.push(file("CHANGELOG.md", "user-owned", updated));
+    }
+  }
   const plan: GeneratePlan = {
     destination,
     name: request.id,
@@ -140,34 +187,23 @@ test("${request.id} stays on the action gateway", async () => {
   return plan;
 }
 
-export function addEval(request: AddRequest): GeneratePlan {
-  assertIdentifier(request.id);
-  const destination = request.destination;
-  const path = `evals/${request.id}.eval.ts`;
-  if (existsSync(join(destination, path)) && !request.apply) {
-    throw new Error(`Eval already exists: ${request.id}`);
+function recordChange(current: string, note: string): string {
+  const newline = current.includes("\r\n") ? "\r\n" : "\n";
+  const heading = /^##[ \t]+(?:\[Unreleased\]|Unreleased)[ \t]*(?:\r?\n|$)/im.exec(current);
+  const entry = "- " + note + newline;
+  if (heading) {
+    const start = heading.index + heading[0].length;
+    const before = current.slice(0, start);
+    const rest = current.slice(start);
+    const gap = before.endsWith("\n") ? newline : newline + newline;
+    return before + gap + entry + (rest.startsWith(newline) ? rest.slice(newline.length) : rest);
   }
-  const contents = `export const ${camelName(request.id).replace(/Tool$/, "Eval")} = {
-  id: "${request.id}",
-  resultWhenFailed: "FAIL",
-  note: "Harness cannot rewrite FAIL, UNKNOWN, or NEEDS_HUMAN_REVIEW to PASS.",
-};
-`;
-  const files = [file(path, "user-owned", contents)];
-  const plan: GeneratePlan = {
-    destination,
-    name: request.id,
-    options: defaultCreateOptions(),
-    files,
-    wrote: false,
-  };
-  if (request.dryRun) {
-    return plan;
-  }
-  writeGeneratedFiles(destination, files);
-  updateLock(destination, files);
-  plan.wrote = true;
-  return plan;
+  // A release may have renamed the previous Unreleased heading.
+  const release = current.search(/^##[ \t]+/m);
+  const at = release < 0 ? current.length : release;
+  const before = current.slice(0, at);
+  const gap = !before || before.endsWith(newline + newline) ? "" : before.endsWith(newline) ? newline : newline + newline;
+  return before + gap + "## [Unreleased]" + newline + newline + entry + newline + current.slice(at);
 }
 
 function file(

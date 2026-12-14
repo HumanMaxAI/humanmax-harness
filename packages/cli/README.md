@@ -6,7 +6,9 @@ From a project created by generator 0.1.1, invoke `npm run humanmax -- <command>
 
 | Command | Behaviour |
 |---|---|
-| `doctor` | Validate project, tool and agent declarations; report pack trust and generator integrity from Core. |
+| `doctor` | See declared tools, checks, owner reminders and the next step. No project code runs. |
+| `doctor --fix-prompt` | Print a local prompt for a coding assistant. No upload or automatic changes. Exit codes follow doctor. With JSON, read `results[0].fixPrompt` after evaluation. |
+| `dev --tool <id>` | Try a declared tool in a trusted local project. Use synthetic data with `--input`. The trace omits payloads. |
 | `dev` | Validate canonical declarations and tool references, then run the local `runFixture()` entry point in a child process. |
 | `add tool <id> --effect <class> --dry-run` | Preview the generator's change set without writes. |
 | `add eval <id> --dry-run` | Preview a deterministic eval stub without writes. |

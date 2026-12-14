@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readCanonicalYaml } from "@humanmax/contracts";
-import { fileDigest } from "./generate.ts";
+import { fileDigest, managedReadmeDigest } from "./generate.ts";
 import { readPackEntries } from "./pack-lock.ts";
 import { assertRelativeInside, readTextInside } from "./safe-fs.ts";
 
@@ -13,10 +13,12 @@ export type ProjectSnapshot = {
   generatorLock?: {
     files?: Record<string, { class?: string; digest?: string }>;
   };
+  readmeManagedDigest?: string;
   fileDigests: Record<string, string>;
 };
 
 export function readProjectSnapshot(root: string): ProjectSnapshot {
+  let readmeManagedDigest: string | undefined;
   const fileDigests: Record<string, string> = {};
   const lock = readJson(root, ".humanmax/generator.lock") as
     | ProjectSnapshot["generatorLock"]
@@ -27,7 +29,9 @@ export function readProjectSnapshot(root: string): ProjectSnapshot {
       if (!existsSync(join(root, path))) {
         continue;
       }
-      fileDigests[path] = fileDigest(readTextInside(root, path));
+      const text = readTextInside(root, path);
+      fileDigests[path] = fileDigest(text);
+      if (path === "README.md") readmeManagedDigest = managedReadmeDigest(text);
     }
   }
   const packDir = join(root, ".humanmax/packs/base");
@@ -37,6 +41,7 @@ export function readProjectSnapshot(root: string): ProjectSnapshot {
     packEntries: existsSync(packDir) ? readPackEntries(packDir) : [],
     generatorLock: lock,
     tools: readTools(root),
+    readmeManagedDigest,
     fileDigests,
   };
 }

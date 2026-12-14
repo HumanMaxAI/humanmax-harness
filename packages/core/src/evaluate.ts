@@ -14,8 +14,9 @@ export type EvaluationInput = {
   packLock?: unknown;
   packEntries?: readonly PackContentEntry[];
   generatorLock?: {
-    files?: Record<string, { class?: string; digest?: string }>;
+    files?: Record<string, { class?: string; digest?: string; managedDigest?: string }>;
   };
+  readmeManagedDigest?: string;
   fileDigests?: Record<string, string>;
 };
 
@@ -42,7 +43,7 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
     findings.push(toolFinding(tool));
   }
   if (input.generatorLock) {
-    findings.push(generatorFinding(input.generatorLock, input.fileDigests));
+    findings.push(generatorFinding(input.generatorLock, input.fileDigests, input.readmeManagedDigest));
   }
   return { findings, summary: summarise(findings), packTrustFailed: false };
 }
@@ -317,8 +318,9 @@ function toolFinding(tool: unknown): Finding {
 }
 
 function generatorFinding(
-  lock: { files?: Record<string, { class?: string; digest?: string }> },
+  lock: { files?: Record<string, { class?: string; digest?: string; managedDigest?: string }> },
   fileDigests?: Record<string, string>,
+  readmeManagedDigest?: string,
 ): Finding {
   const subject = { type: "generator", id: "lock" };
   const locations = [{ file: ".humanmax/generator.lock" }];
@@ -353,6 +355,17 @@ function generatorFinding(
       missing.push(path);
       continue;
     }
+    const entry = files[path];
+    if (path === "CHANGELOG.md" && entry?.class === "user-owned") continue;
+    if (entry?.class === "user-owned" &&
+        /^(src\/(index|tools)|tests\/[a-z0-9-]+\.test|evals\/[a-z0-9-]+\.eval)\.ts$/.test(path)) {
+      continue;
+    }
+    if (path === "README.md" && entry?.class === "mergeable" && entry.managedDigest) {
+      if (!readmeManagedDigest) missing.push(path);
+      else if (readmeManagedDigest !== entry.managedDigest) mismatches.push(path);
+      continue;
+    }
     if (actual !== expected) {
       mismatches.push(path);
     }
@@ -378,7 +391,7 @@ function generatorFinding(
     return makeFinding({
       ruleId: PREVIEW_RULES.generatorLock,
       result: "UNKNOWN",
-      severity: "medium",
+      severity: "high",
       confidence: "unassessed",
       title: "Generator lock could not be fully compared",
       message: `No current digest for: ${missing.join(", ")}`,
@@ -395,8 +408,8 @@ function generatorFinding(
     result: "PASS",
     severity: "medium",
     confidence: "deterministic",
-    title: "Generator lock matches current files",
-    message: `${paths.length} locked files match their recorded digests.`,
+    title: "Generator ownership checks passed",
+    message: `${paths.length} locked files satisfy ownership checks. User code behavior requires separate tests.`,
     subject,
     locations,
     evidence: [{ type: "digest", ref: `files:${paths.length}` }],

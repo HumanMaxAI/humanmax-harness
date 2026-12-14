@@ -43,7 +43,7 @@ test("add tool writes declaration, source, and a gateway test", async () => {
   const tools = await readFile(join(dest, "src/tools.ts"), "utf8");
   assert.match(tools, /notes-archive/);
   const testSource = await readFile(join(dest, "tests/notes-archive.test.ts"), "utf8");
-  assert.match(testSource, /LocalReviewAdapter/);
+  assert.match(testSource, /createApplication/);
   assert.doesNotMatch(testSource, /skip gateway|direct client/i);
 });
 
@@ -66,4 +66,29 @@ test("add eval writes a stub that cannot rewrite FAIL to PASS", async () => {
   const contents = await readFile(join(dest, "evals/prompt-injection.eval.ts"), "utf8");
   assert.match(contents, /FAIL/);
   assert.match(contents, /cannot rewrite/);
+});
+
+test("tool and eval plans maintain Unreleased and preserve prior releases", async () => {
+  const destination = await generated();
+  const path = join(destination, "CHANGELOG.md");
+  const starter = await readFile(path, "utf8");
+  assert.match(starter, /^# Changelog\n\n## \[Unreleased\]/);
+  const released = starter.replace("[Unreleased]", "[1.0.0] - 2026-12-13").replaceAll("\n", "\r\n");
+  await writeFile(path, released);
+  const preview = addEval({ destination, id: "sample", dryRun: true });
+  const planned = preview.files.find(item => item.path === "CHANGELOG.md");
+  assert.equal(planned?.ownership, "user-owned");
+  assert.equal(await readFile(path, "utf8"), released);
+  addEval({ destination, id: "sample" });
+  const updated = await readFile(path, "utf8");
+  assert.equal(updated, planned?.contents);
+  assert.match(updated, /## \[Unreleased\]\r\n\r\n- Added a stub for the .sample. eval/);
+  await writeFile(path, updated.replace("- Added", "- My own note\r\n- Added"));
+  addTool({ destination, id: "ticket-read", effect: "read" });
+  const final = await readFile(path, "utf8");
+  assert.match(final, /ticket-read.*\r\n- My own note\r\n- Added.*sample/);
+  assert.ok(final.endsWith(released.slice(released.indexOf("## "))));
+  assert.doesNotMatch(final, /(?<!\r)\n/);
+  generateProject({ destination, name: "demo-agent", apply: true });
+  assert.equal(await readFile(path, "utf8"), final);
 });

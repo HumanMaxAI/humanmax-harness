@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 2026-12-14
+
+- Read workspace versions from npm 11 and npm 12 JSON during release preflight. Reject malformed versions before publishing.
+
+## [Unreleased] - 2026-12-13
+
+- Show declared tool effects, default agent access, starter handler stubs and owner reminders in `doctor`. Use `doctor --fix-prompt` for local guidance without uploading project data.
+- Prepare 0.3.0 of Core, generator, CLI, bootstrap and the humanmax wrapper. Keep contracts, findings and runtime on 0.2.0.
+- Start new projects with an editable CHANGELOG.md. Preview and record tool and eval stubs under Unreleased. Preserve manual notes and release history.
+- Offer a default project folder in interactive terminals. Show a local order demo with lookup-only mode and JSON output.
+- Guide interactive tool selection in plain English regardless of terminal language. Label files by who can edit them. Preview changes before showing the write command. Scripts still require an explicit effect.
+- Try a declared tool with `humanmax dev --tool <id> --input <json>`. Show runtime events without payloads. Report pending review and unconnected handlers separately.
+- Print startup steps after creation and focused file previews with a next command after `add`.
+- Allow edits to user TypeScript and README prose outside the managed section in new starters. Keep upgrade receipts and check required files.
+- Route added tools and tests through the application registry. Show a mock order and a refund that waits for local review. Older starters need a registry migration before adding tools.
+- Run generated checks on pull requests. Keep detailed JSON off the job summary and document local capture.
+
 ## [Unreleased] - 2026-11-01
 
 ### Fixed

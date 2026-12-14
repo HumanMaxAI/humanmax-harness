@@ -60,6 +60,8 @@ test("invalid arguments fail before any project writes", async () => {
   const dest = await project();
   const before = await tree(dest);
   const cases = [
+    ["dev", "--input", "{}"], ["dev", "--tool", "x", "--input", "{"],
+    ["dev", "--tool", "../x"], ["test", "--tool", "x"],
     ["check", "--typo"], ["check", "extra"], ["check", "--dry-run"],
     ["add", "tool", "bad-effect", "--effect", "network"],
     ["add", "tool", "missing-value", "--effect", "--dry-run"],
@@ -138,6 +140,9 @@ test("terminal previews list the planned files", async () => {
   const result = run(["add", "eval", "visible-eval", "--dry-run"], dest);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /evals\/visible-eval.eval.ts/);
+  assert.match(result.stdout, /no files written/);
+  assert.match(result.stdout, /npm run humanmax -- add eval visible-eval/);
+  assert.doesNotMatch(result.stdout, /export const/);
 });
 
 test("dev keeps application logs outside the JSON envelope", async () => {
@@ -401,4 +406,134 @@ test("humanmax test includes failing and unimplemented eval outcomes", async () 
     const body = JSON.parse(result.stdout);
     assert.equal(body.results.find((r: { runner: string }) => r.runner === "eval")?.result, state);
   }
+});
+
+test("editable text passes without refreshing receipts, managed README drift fails", async () => {
+  const dest = await project();
+  const lock = join(dest, ".humanmax/generator.lock");
+  const baseline = await readFile(lock, "utf8");
+  for (const [path, before, after] of [
+    ["README.md", "Describe your application", "Support desk"],
+    ["src/index.ts", "order demo-42", "lookup demo-42"],
+  ] as const) {
+    const target = join(dest, path);
+    const original = await readFile(target, "utf8");
+    assert.ok(original.includes(before));
+    await writeFile(target, original.replace(before, after));
+    for (const args of [["check"], ["generate", "--check"]]) {
+      const result = run([...args, "--format", "json"], dest);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    }
+    assert.equal(await readFile(lock, "utf8"), baseline);
+    await writeFile(target, original);
+  }
+  const path = join(dest, "README.md");
+  await writeFile(path, (await readFile(path, "utf8")).replace("Run the starter", "Skip checks"));
+  const result = run(["check", "--format", "json"], dest);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /README.md/);
+});
+
+test("removing a registration fails check and add cannot bless the edit", async () => {
+  const dest = await project();
+  const path = join(dest, "src/registry.ts");
+  const source = await readFile(path, "utf8");
+  await writeFile(path, source.replace(/.*registerTool\(tools\.knowledgeReadTool.*\n/, ""));
+  const before = await tree(dest);
+  const result = run(["check", "--format", "json"], dest);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /src\/registry.ts/);
+  assert.notEqual(run(["add", "tool", "ticket", "--effect", "read"], dest).status, 0);
+  assert.deepEqual(await tree(dest), before);
+  await unlink(path);
+  const missing = run(["check", "--format", "json"], dest);
+  assert.notEqual(missing.status, 0);
+  assert.ok(JSON.parse(missing.stdout).summary.unknown > 0);
+});
+
+test("a beginner can preview a tool in English without writing files", async () => {
+  const dest = await project();
+  const before = await tree(dest);
+  const args = ["add", "tool", "ticket-update"];
+  const missing = run(args, dest);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /Edit something you can restore/);
+  const preview = run([...args, "--effect", "reversible-write", "--dry-run"], dest);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Preview · no files written/);
+  assert.match(preview.stdout, /Next  npm run humanmax -- add tool ticket-update --effect reversible-write/);
+  assert.deepEqual(await tree(dest), before);
+});
+
+test("manual changelog notes pass checks and unsafe logs stop add before writes", async () => {
+  const dest = await project();
+  const path = join(dest, "CHANGELOG.md");
+  const notes = "# Changelog\n\n## [Unreleased]\n\n- Improved search.\n";
+  await writeFile(path, notes);
+  const check = run(["generate", "--check"], dest);
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  const args = ["add", "eval", "search"];
+  const preview = run([...args, "--dry-run"], dest);
+  assert.match(preview.stdout, /CHANGELOG.md/);
+  assert.equal(await readFile(path, "utf8"), notes);
+  await unlink(path);
+  assert.notEqual(run(["check"], dest).status, 0);
+  await symlink(join(dest, "README.md"), path);
+  const before = await tree(dest);
+  assert.notEqual(run(args, dest).status, 0);
+  assert.deepEqual(await tree(dest), before);
+});
+
+test("doctor separates declared tools, static stub hints and runtime evidence", async () => {
+  const dest = await project();
+  const add = run(["add", "tool", "private-ticket", "--effect", "irreversible-write"], dest);
+  assert.equal(add.status, 0, add.stderr);
+  await writeFile(join(dest, "src/index.ts"), 'throw new Error("NEVER_EXECUTE");\n');
+  const before = await tree(dest);
+  const report = run(["doctor"], dest);
+  assert.equal(report.status, 0, report.stderr);
+  assert.match(report.stdout, /private-ticket .*irreversible.*requires the action gateway.*placeholder code found/);
+  assert.match(report.stdout, /tests\/private-ticket.test.ts/);
+  assert.match(report.stdout, /No tools were run/);
+  assert.match(report.stdout, /owner fields/);
+  assert.match(report.stdout, /review date/);
+  const json = run(["doctor", "--fix-prompt", "--format", "json"], dest);
+  const info = JSON.parse(json.stdout).results[0];
+  assert.equal(info.tools.length, 3);
+  assert.equal(info.tools.find((tool: {id: string}) => tool.id === "private-ticket").handler, "stub-found");
+  const prompt = run(["doctor", "--fix-prompt"], dest);
+  assert.equal(prompt.stdout.trim(), info.fixPrompt);
+  assert.match(prompt.stdout, /generated stub/);
+  assert.doesNotMatch(prompt.stdout, /private-ticket|NEVER_EXECUTE/);
+  assert.ok(!prompt.stdout.includes(dest));
+  assert.deepEqual(await tree(dest), before);
+  const source = join(dest, "src/tools.ts");
+  await writeFile(source, (await readFile(source, "utf8")).replace("Handler not connected:", "Custom handler:"));
+  const edited = JSON.parse(run(["doctor", "--format", "json"], dest).stdout);
+  assert.ok(edited.results[0].tools.every((tool: {handler: string}) => tool.handler === "unverified"));
+  assert.equal(edited.results[0].fixPrompt, undefined);
+});
+
+test("doctor prompts keep errors blocking and exclude untrusted file contents", async () => {
+  const dest = await project();
+  const path = join(dest, ".humanmax/agents/default.agent.yaml");
+  const original = await readFile(path, "utf8");
+  await writeFile(path, original.replace("- knowledge-read", "- private-missing-tool"));
+  const invalid = run(["doctor", "--fix-prompt"], dest);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stdout, /Match each tool ID/);
+  assert.doesNotMatch(invalid.stdout, /private-missing-tool/);
+  await writeFile(path, original.replace("    - knowledge-read\n", ""));
+  const drift = run(["doctor"], dest);
+  assert.equal(drift.status, 1);
+  assert.match(drift.stdout, /outside default agent/);
+  assert.match(drift.stdout, /HMX-GEN-001/);
+  assert.match(drift.stdout, /upgrade --dry-run/);
+  const pack = join(dest, ".humanmax/packs.lock");
+  await writeFile(pack, (await readFile(pack, "utf8")).replace(/digest: sha256:[0-9a-f]+/, "digest: sha256:" + "0".repeat(64)));
+  const blocked = run(["doctor", "--fix-prompt"], dest);
+  assert.equal(blocked.status, 3);
+  assert.match(blocked.stdout, /trusted copy/);
+  assert.doesNotMatch(blocked.stdout, /0{64}/);
+  assert.equal(run(["check", "--fix-prompt"], dest).status, 2);
 });

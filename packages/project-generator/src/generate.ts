@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { FileOwnershipClass } from "@humanmax/contracts";
 import { harnessDependencies, type DependencyMode } from "./dependencies.ts";
+import { readTextInside } from "./safe-fs.ts";
 import { generatedPackFiles } from "./pack-lock.ts";
 
 export const PREVIEW_TEMPLATE = "tool-agent" as const;
 export const PREVIEW_PROFILE = "base" as const;
-export const GENERATOR_VERSION = "0.2.1";
+export const GENERATOR_VERSION = "0.3.0";
 
 export function defaultCreateOptions() {
   return {
@@ -55,12 +56,14 @@ export function generateProject(request: GenerateRequest): GeneratePlan {
     throw new Error("Preview only generates TypeScript");
   }
   const destination = resolve(request.destination);
-  const files = renderFiles(request.name, destination, options, request.dependencyMode ?? "published");
+  const existingLog = request.apply && lstatSync(join(destination, "CHANGELOG.md"), { throwIfNoEntry: false })
+    ? readTextInside(destination, "CHANGELOG.md") : undefined;
+  const files = renderFiles(request.name, destination, options, request.dependencyMode ?? "published", existingLog);
   const plan: GeneratePlan = {
     destination,
     name: request.name,
     options,
-    files,
+    files: existingLog === undefined ? files : files.filter(item => item.path !== "CHANGELOG.md"),
     wrote: false,
   };
 
@@ -75,7 +78,7 @@ export function generateProject(request: GenerateRequest): GeneratePlan {
     );
   }
 
-  writeGeneratedFiles(destination, files);
+  writeGeneratedFiles(destination, plan.files);
   plan.wrote = true;
   return plan;
 }
@@ -96,6 +99,7 @@ function renderFiles(
   destination: string,
   options: CreateOptions,
   dependencyMode: DependencyMode,
+  existingLog?: string,
 ): GenerateFile[] {
   const lockFiles: Record<string, { class: FileOwnershipClass; digest: string }> =
     {};
@@ -104,6 +108,12 @@ function renderFiles(
   const files: GenerateFile[] = [
     file("package.json", "mergeable", packageJson(name, destination, dependencyMode)),
     file("tsconfig.json", "mergeable", tsconfig()),
+    file("CHANGELOG.md", "user-owned", existingLog ?? `# Changelog
+
+## [Unreleased]
+
+- Created the TypeScript starter with a sample order lookup and a refund request that stops for review.
+`),
     file("README.md", "mergeable", readme(name, dependencyMode)),
     file("SECURITY.md", "mergeable", securityMd(name)),
     file("AGENTS.md", "mergeable", agentsMd()),
@@ -119,11 +129,12 @@ function renderFiles(
       toolYaml("knowledge-read", "read", "not-applicable", "not-applicable"),
     ),
     file(
-      ".humanmax/tools/notes-write.tool.yaml",
+      ".humanmax/tools/refund-request.tool.yaml",
       "canonical",
-      toolYaml("notes-write", "reversible-write", "required", "required"),
+      toolYaml("refund-request", "reversible-write", "required", "required"),
     ),
     file("src/tools.ts", "user-owned", toolsTs()),
+    file("src/registry.ts", "generated", registryTs()),
     file("src/index.ts", "user-owned", indexTs()),
     file("tests/gateway.test.ts", "user-owned", gatewayTestTs()),
     file("evals/gateway.eval.ts", "user-owned", gatewayEvalTs()),
@@ -139,6 +150,7 @@ function renderFiles(
     lockFiles[item.path] = {
       class: item.ownership,
       digest: fileDigest(item.contents),
+      ...(item.path === "README.md" ? { managedDigest: managedReadmeDigest(item.contents) } : {}),
     };
   }
 
@@ -233,30 +245,77 @@ function tsconfig(): string {
   )}\n`;
 }
 
+const managedStart = "<!-- humanmax:start -->";
+const managedEnd = "<!-- humanmax:end -->";
+
+export function managedReadmeDigest(text: string): string {
+  const parts = text.split(managedStart);
+  const sections = parts[1]?.split(managedEnd);
+  if (parts.length !== 2 || sections?.length !== 2 || parts[0]?.includes(managedEnd)) {
+    return fileDigest("invalid managed section");
+  }
+  return fileDigest(sections[0] ?? "");
+}
+
 function readme(name: string, mode: DependencyMode): string {
   return `# ${name}
 
-This is a HumanMax Agent Harness Preview starter (\`tool-agent\` + \`base\`).
-The default entry point runs a gateway fixture. It needs no provider credentials or HumanMax account.
+Try a support agent with a fake order. No account, API key or real payment needed.
+
+${managedStart}
+## Run the starter
+
+Use Node.js 26 or later. Open a terminal in this folder.
+
+\`\`\`sh
+npm install
+npm start
+\`\`\`
+
+The agent looks up an order. It asks for a refund, then stops before money could move.
+That pause is expected. This local demo has no approval inbox.
+
+- Just look up the order with \`npm start -- lookup\`.
+- Get the original structured result with \`npm start -- --json\`.
+
+${managedEnd}
+
+## See what your agent can do
+
+Run \`npm run humanmax -- doctor\` to see declared tools, unfinished starter code and the next step.
+Doctor reads local files. It does not run your tools or verify their behaviour.
+For a prompt you can review and copy, run \`npm run --silent humanmax -- doctor --fix-prompt\`.
+Nothing is sent to a coding assistant. A failed check keeps its original exit code.
+
+## Make it yours
+
+Try \`npm run humanmax -- add tool ticket-update\` in an interactive terminal.
+Choose what the tool can do. The first command only shows a preview.
+Read the file list before running the suggested command. Press Enter to cancel.
+
+Or paste this request into your coding assistant.
+
+> Add a tool called ticket-read that looks up a fake support ticket by ID.
+> Use the project-pinned humanmax add tool command with --effect read.
+> Show me the dry run first. After I confirm, implement it with local sample data.
+> Test a known and an unknown ID through the app. Keep the refund check intact.
 
 ## Describe your application
 
-Before you share this project, replace this section with its purpose, features, and actual entry point.
-The generator uses the project name. It does not infer application features or update this README after code changes.
-When you add application behavior, update the run instructions and [SECURITY.md](./SECURITY.md).
+Replace this paragraph with what your app does. Keep run instructions and [SECURITY.md](./SECURITY.md) current.
+Edit \`src/index.ts\` for the example flow. Keep changes outside the marked README block.
 
-## Run the starter
+## Before sharing
 
-Use Node.js 26 or later. Run these commands from the project directory.
+Commit \`package-lock.json\`. Run \`npm run build\`, \`npm run typecheck\`, and \`npm test\`.
+Run \`npm run humanmax -- test\` and \`npm run humanmax -- generate --check\` to check the example and generated files.
 
-1. Install dependencies with \`npm install\`. Commit the resulting \`package-lock.json\`.
-2. Compile with \`npm run build\`. The command must exit with code 0.
-3. Check types with \`npm run typecheck\`. The command must exit with code 0.
-4. Run \`npm start\`. The fixture returns \`read: ok\`, \`write: review\`, and \`writeExecuted: false\`.
-5. Run \`npm test\` and \`npm run humanmax -- test --format json\`. Both commands must exit with code 0.
-6. Run \`npm run humanmax -- doctor --format json\` and \`npm run humanmax -- generate --check --format json\`. Inspect the reported findings.
+## Keep a changelog
 
-\`npm start\` runs \`src/index.ts\`. If you add a server, document its command and URL here.
+Record changes that users will notice in [CHANGELOG.md](./CHANGELOG.md) under \`## [Unreleased]\`.
+The CLI lists new tool and eval stubs there. Update the entry when you finish the feature.
+For other changes, add a short note about what changed and who it affects.
+At release time, rename the heading to the version and date, then add a fresh \`## [Unreleased]\` above it.
 
 ## Files to maintain
 
@@ -269,20 +328,50 @@ Use Node.js 26 or later. Run these commands from the project directory.
 Add a read tool with \`npm run humanmax -- add tool my-read --effect read --dry-run\`.
 Inspect the plan before you rerun the command without \`--dry-run\`.
 For a reversible write tool, use \`--effect reversible-write\`. Choose a project-specific tool identifier.
+Implement the new handler in \`src/tools.ts\`. Its stub throws until connected.
+Use \`createApplication()\` from \`src/index.ts\` to invoke it. Update the generated test when you implement a read.
 Add an eval with \`npm run humanmax -- add eval my-eval\`.
 An added eval needs an \`evaluate()\` implementation. Until then, it reports \`UNKNOWN\` and blocks \`humanmax test\`.
+
+## Try a tool locally
+
+Run these commands only in a project you trust. Use synthetic samples. Shell history can retain inputs.
+
+\`\`\`sh
+npm run humanmax -- dev --tool knowledge-read --input '{"query":"demo"}'
+npm run humanmax -- dev --tool refund-request
+\`\`\`
+
+The first call runs a read. The second stops for local review and exits 1.
+The trace shows event names and omits input and output values.
+After adding a tool, substitute its id. An unconnected read reports UNKNOWN.
+Review of a write does not test its handler.
+
+## Local check records
+
+Run these commands in a POSIX shell. Keep the output private. Test logs can contain sensitive values.
+Each run uses a new directory. Inspect the command exit codes and JSON results before reporting success.
+
+\`\`\`sh
+mkdir -p .humanmax/evidence
+records=$(mktemp -d .humanmax/evidence/run.XXXXXXXX) || exit 1
+echo "$records"
+npm run --silent humanmax -- test --format json > "$records/test.json" &&
+npm run --silent humanmax -- generate --check --format json > "$records/generate.json" &&
+npm run --silent humanmax -- check --format json > "$records/check.json"
+\`\`\`
 
 ## Security and verification boundaries
 
 Read tools execute through the registry. Write tools stop at the action gateway with \`review\`.
-The default write handler does not run. Production enforcement stays \`unconfigured\`.
+The example reads a mock order and proposes a refund. The default write handler does not run. Production enforcement stays \`unconfigured\`.
 
 Results are \`PASS\`, \`FAIL\`, \`UNKNOWN\`, and \`NEEDS_HUMAN_REVIEW\`.
 A check that did not run remains \`UNKNOWN\`. A local pass does not establish production enforcement or certification.
 
 ${mode === "published" ? "Dependencies are pinned public npm packages. This project does not depend on the generator checkout or bootstrap cache." : "Repository fixture mode uses local file dependencies. The generating checkout must remain available. The create CLI does not use this mode."}
 
-\`.github/workflows/humanmax.yml\` runs manually. Run it before claiming a hosted check passed.
+\`.github/workflows/humanmax.yml\` runs on pull requests and manually. Run it before claiming a hosted check passed.
 Use \`npm run humanmax -- upgrade --dry-run --format json\` to inspect proposed upgrades.
 Full upgrade apply remains outside Preview. Review document and control changes before updating their receipt entries.
 `;
@@ -332,7 +421,8 @@ Canonical control decisions live in \`.humanmax/\`. This file is a derived view.
 2. When data flows, tool effects, external services, or deployment boundaries change, update SECURITY.md.
 3. Replace starter descriptions with observed application behavior. Do not claim that a feature exists without checking it.
 4. Keep an unconfigured reporting channel explicit. Do not invent a security contact, owner, response SLA, or approval.
-5. Preview tracked document changes and review their receipt updates. Preserve unrelated files and receipt entries.
+5. Update CHANGELOG.md under [Unreleased] in the same change. Edit existing stub entries when you finish a feature. Preserve released versions.
+6. Preview tracked document changes and review their receipt updates. Preserve unrelated files and receipt entries.
 `;
 }
 
@@ -413,7 +503,7 @@ spec:
     - claim-production-enforcement
   tools:
     - knowledge-read
-    - notes-write
+    - refund-request
   manualFallback: developer-review
   reviewExpiresAt: TODO
 `;
@@ -434,7 +524,7 @@ spec:
   gateway: ${gateway}
   inputSchemaRef: "#/schemas/${id}-input"
   outputSchemaRef: "#/schemas/${id}-output"
-  idempotency: ${idempotency}
+  ${gateway === "required" ? "resourceScope: mock-orders\n  " : ""}idempotency: ${idempotency}
 `;
 }
 
@@ -454,72 +544,114 @@ export const knowledgeReadTool: Tool = {
   },
 };
 
-export const notesWriteTool: Tool = {
+export const refundRequestTool: Tool = {
   apiVersion: "humanmax.ai/harness/v1alpha1",
   kind: "Tool",
-  metadata: { id: "notes-write" },
+  metadata: { id: "refund-request" },
   spec: {
     effectClass: "reversible-write",
     gateway: "required",
-    inputSchemaRef: "#/schemas/notes-write-input",
-    outputSchemaRef: "#/schemas/notes-write-output",
-    resourceScope: "local-notes",
+    inputSchemaRef: "#/schemas/refund-request-input",
+    outputSchemaRef: "#/schemas/refund-request-output",
+    resourceScope: "mock-orders",
     idempotency: "required",
   },
 };
 `;
 }
 
+function registryTs(): string {
+  return `import { createRuntime, LocalReviewAdapter } from "@humanmax/runtime-harness";
+import type { Tool } from "@humanmax/contracts";
+import * as tools from "./tools.ts";
+
+export function createApplication(
+  onWrite: () => void = () => {},
+  observe?: (tool: Tool) => void,
+) {
+  const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
+  const registerTool: typeof runtime.registerTool = (tool, handler) => {
+    runtime.registerTool(tool, handler);
+    observe?.(tool);
+  };
+  registerTool(tools.knowledgeReadTool, async () => ({ orderId: "demo-42", status: "paid" }));
+  registerTool(tools.refundRequestTool, async () => {
+    onWrite();
+    return { refunded: true };
+  });
+  return runtime;
+}
+`;
+}
+
 function indexTs(): string {
   return `import { pathToFileURL } from "node:url";
-import {
-  LocalReviewAdapter,
-  createRuntime,
-} from "@humanmax/runtime-harness";
-import { knowledgeReadTool, notesWriteTool } from "./tools.ts";
+import { createApplication } from "./registry.ts";
+import { refundRequestTool } from "./tools.ts";
 
-export type FixtureResult = {
-  read: string;
-  write: string;
-  productionEnforcement: string;
-  writeExecuted: boolean;
-};
+export { createApplication };
 
-export async function runFixture(): Promise<FixtureResult> {
+async function startExample() {
   let writeExecuted = false;
-  const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
-  runtime.registerTool(knowledgeReadTool, async (input) => {
-    const query =
-      typeof input === "object" && input && "query" in input
-        ? String(input.query)
-        : "";
-    return { snippets: [query] };
-  });
-  runtime.registerTool(notesWriteTool, async () => {
-    writeExecuted = true;
-    return { wrote: true };
-  });
+  const runtime = createApplication(() => { writeExecuted = true; });
   const run = runtime.startRun({
     agentId: "default",
     budgets: { maxSteps: 12, maxToolCalls: 8, timeoutSeconds: 120 },
   });
   const read = await runtime.invokeTool(run.id, "knowledge-read", {
-    query: "fixture",
+    query: "order demo-42",
   });
-  const write = await runtime.invokeTool(run.id, "notes-write", {
-    text: "fixture-note",
+  return { runtime, run, read, didWrite: () => writeExecuted };
+}
+
+export async function runFixture() {
+  const { runtime, run, read, didWrite } = await startExample();
+  const write = await runtime.invokeTool(run.id, "refund-request", {
+    orderId: "demo-42", action: "refund",
   });
   return {
+    order: read.output,
+    refund: {
+      tool: "refund-request",
+      effect: refundRequestTool.spec.effectClass,
+      reviewRef: write.reviewRef,
+      reason: write.status === "review" ? "Local review required for writes" : undefined,
+    },
     read: read.status,
     write: write.status,
     productionEnforcement: runtime.productionEnforcement(),
-    writeExecuted,
+    writeExecuted: didWrite(),
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = await runFixture();
-  process.stdout.write(\`\${JSON.stringify(result)}\\n\`);
+  const args = process.argv.slice(2);
+  const lookup = args.includes("lookup");
+  if (args.some(arg => !["lookup", "--json"].includes(arg))) {
+    console.error("Usage: npm start -- [lookup] [--json]");
+    process.exitCode = 2;
+  } else {
+    const result = lookup ? await startExample().then(({ read, didWrite }) => ({
+      read: read.status, write: "skipped", writeExecuted: didWrite(),
+    })) : await runFixture();
+    const expected = result.read === "ok" && !result.writeExecuted &&
+      result.write === (lookup ? "skipped" : "review");
+    if (args.includes("--json") || (!process.stdout.isTTY && args.length === 0)) {
+      console.log(JSON.stringify(result));
+    } else if (!expected) {
+      console.error("Unexpected demo result. Run npm test to investigate.");
+      console.error(JSON.stringify({ read: result.read, write: result.write, writeExecuted: result.writeExecuted }));
+    } else {
+      console.log("Support demo · local sample data");
+      console.log("1  Found the sample order.");
+      console.log(lookup
+        ? "2  Lookup only. No refund requested."
+        : "2  Refunds need human review. The demo stopped before issuing a refund.");
+      console.log("Try next  " + (lookup ? "npm start" : "npm start -- lookup"));
+      console.log("Try your own tool  npm run humanmax -- add tool ticket-update");
+    }
+    if (!expected) process.exitCode = 1;
+  }
 }
 `;
 }
@@ -554,11 +686,12 @@ test("undeclared tools fail closed", async () => {
 }
 
 function workflowYml(): string {
-  return `# Manual Preview workflow. Commit package-lock.json after npm install.
+  return `# Preview workflow. Commit package-lock.json after npm install.
 # A local PASS is not evidence of a hosted run or production enforcement.
 name: HumanMax Harness
 
 on:
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -568,15 +701,27 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 26
       - run: npm ci
       - run: npm run build
       - run: npm run typecheck
-      - run: npm run humanmax -- test --format json
-      - run: npm run humanmax -- generate --check --format json
-      - run: npm run humanmax -- check --format json
+      - name: Run tests and evals
+        run: npm run --silent humanmax -- test --format json > "$RUNNER_TEMP/test.json"
+      - name: Check generated files
+        run: npm run --silent humanmax -- generate --check --format json > "$RUNNER_TEMP/generate.json"
+      - name: Check controls
+        run: npm run --silent humanmax -- check --format json > "$RUNNER_TEMP/check.json"
+      - name: Summarize engineering checks
+        if: always()
+        env:
+          RESULT: \${{ job.status }}
+        run: |
+          echo "Preview engineering checks — $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo "See the job steps. Reproduce locally with the README commands. Governance review and production enforcement are unverified." >> "$GITHUB_STEP_SUMMARY"
 `;
 }
 
@@ -609,6 +754,8 @@ Use the project-pinned \`humanmax\` binary. Do not scrape terminal text.
 5. \`humanmax generate --check --format json\`
 6. \`humanmax test --format json\`
 7. \`humanmax check --format json\`
+
+Keep CHANGELOG.md current under [Unreleased]. Check for an entry from the CLI before adding one.
 
 Never create an approval, exception, production-enforcement claim, or compliance claim. Do not convert FAIL, UNKNOWN, or NEEDS_HUMAN_REVIEW into PASS.
 `;

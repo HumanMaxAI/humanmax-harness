@@ -31,7 +31,10 @@ try {
   // Every package is part of the Node 26 release. Verify the complete candidate graph.
   for (const directory of ["contracts", "findings", "core", "runtime-harness", "project-generator", "cli", "create-humanmax-agent", "humanmax"]) {
     const manifest = JSON.parse(await readFile(join(repo, "packages", directory, "package.json"), "utf8"));
-    const [pack] = JSON.parse(await run(npm, ["pack", "-w", manifest.name, "--pack-destination", root, "--json"], repo));
+    const packed = JSON.parse(await run(npm, ["pack", "-w", manifest.name, "--pack-destination", root, "--json"], repo));
+    // npm 11 returns an array. npm 12 keys workspace results by name.
+    const pack = Array.isArray(packed) ? packed[0] : packed[manifest.name];
+    assert.equal(pack?.id, `${manifest.name}@${manifest.version}`);
     const bytes = await readFile(join(root, pack.filename));
     assert.equal(`sha512-${createHash("sha512").update(bytes).digest("base64")}`, pack.integrity);
     candidates.set(manifest.name, { manifest, pack, bytes });
@@ -106,7 +109,13 @@ try {
   const doctor = await cli(["doctor"]);
   assert.equal(doctor.summary.fail, 0);
   const dev = await cli(["dev"]);
-  assert.deepEqual(dev.results[0], { read: "ok", write: "review", productionEnforcement: "unconfigured", writeExecuted: false });
+  assert.equal(dev.results[0].read, "ok");
+  assert.equal(dev.results[0].write, "review");
+  assert.equal(dev.results[0].productionEnforcement, "unconfigured");
+  assert.equal(dev.results[0].writeExecuted, false);
+  assert.equal(dev.results[0].refund.tool, "refund-request");
+  assert.equal(dev.results[0].order.orderId, "demo-42");
+  assert.equal(doctor.results[0].tools.length, 2);
   const tests = await cli(["test"]);
   assert.equal(tests.summary.pass, 2);
   assert.equal(tests.summary.unknown, 0);
@@ -115,6 +124,11 @@ try {
   await cli(["upgrade", "--dry-run"]);
   await cli(["add", "tool", "distribution-write", "--effect", "reversible-write", "--dry-run"]);
   await cli(["add", "tool", "distribution-write", "--effect", "reversible-write"]);
+  const added = await cli(["doctor", "--fix-prompt"]);
+  assert.equal(added.results[0].tools.find(tool => tool.id === "distribution-write").handler, "stub-found");
+  assert.match(added.results[0].fixPrompt, /generated stub/);
+  assert.equal((await cli(["dev", "--tool", "distribution-write"], 1)).summary.needsHumanReview, 1);
+  assert.match(await readFile(join(moved, "CHANGELOG.md"), "utf8"), /distribution-write/);
   await cli(["test"]);
   await cli(["generate", "--check"]);
   await cli(["add", "eval", "distribution"]);

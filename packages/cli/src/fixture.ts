@@ -2,13 +2,22 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { internalError, usageError } from "./errors.ts";
 
-export function runFixture(root: string, timeoutSeconds: number): unknown {
+import type { Tool, HarnessProject } from "@humanmax/contracts";
+
+export type Trial = {
+  tool: Tool;
+  input: unknown;
+  budgets: HarnessProject["spec"]["runtime"]["defaultBudgets"];
+};
+
+export function runFixture(root: string, timeoutSeconds: number, trial?: Trial): unknown {
   const source = import.meta.url.endsWith(".ts");
   const worker = fileURLToPath(new URL(source ? "./fixture-worker.ts" : "./fixture-worker.js", import.meta.url));
   const child = spawnSync(process.execPath, ["--experimental-strip-types", worker], {
     cwd: root,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe", "pipe"],
+    input: JSON.stringify(trial ?? null),
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
     timeout: Math.min(timeoutSeconds * 1000, 120_000),
     maxBuffer: 1024 * 1024,
   });
