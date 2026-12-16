@@ -1,4 +1,5 @@
 import { EFFECT_CLASSES, PREVIEW_CLI_COMMANDS, type EffectClass } from "@humanmax/contracts";
+import { EVAL_RECIPES, type EvalRecipe } from "@humanmax/project-generator";
 import { usageError } from "./errors.ts";
 
 export const OUTPUT_FORMATS = ["terminal", "json", "sarif"] as const;
@@ -11,6 +12,7 @@ export type Arguments = {
   flags: Set<string>;
   format: OutputFormat;
   effect?: EffectClass;
+  recipe?: EvalRecipe;
   trial?: { id: string; input: unknown };
 };
 
@@ -27,7 +29,7 @@ export function parseArgs(argv: string[]): Arguments {
     }
     const [raw, ...parts] = arg.split("=");
     const name = raw === "-h" ? "--help" : raw === "-v" ? "--version" : raw!;
-    if (!booleans.includes(name) && !["--format", "--effect", "--tool", "--input"].includes(name)) {
+    if (!booleans.includes(name) && !["--format", "--effect", "--tool", "--input", "--recipe"].includes(name)) {
       throw usageError(`Unknown option: ${name}`);
     }
     if (flags.has(name)) throw usageError(`Duplicate option: ${name}`);
@@ -73,6 +75,14 @@ export function parseArgs(argv: string[]): Arguments {
   if (command === "upgrade" || command === "add") allowed.add("--dry-run");
   if (command === "add") {
     allowed.add("--apply");
+    if (result.rest[0] === "eval") {
+      allowed.add("--recipe");
+      const recipe = values.get("--recipe");
+      if (recipe !== undefined) {
+        result.recipe = EVAL_RECIPES.find(name => name === recipe);
+        if (!result.recipe) throw usageError(`Choose a recipe from ${EVAL_RECIPES.join(", ")}`);
+      }
+    }
     if (result.rest[0] === "tool") {
       allowed.add("--effect");
     }

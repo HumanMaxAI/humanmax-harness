@@ -67,6 +67,9 @@ test("invalid arguments fail before any project writes", async () => {
     ["add", "tool", "missing-value", "--effect", "--dry-run"],
     ["add", "eval", "bad-eval", "--effect", "read"],
     ["add", "eval", "bad-eval", "extra"],
+    ["add", "eval", "wrong", "--recipe", "invalid"],
+    ["add", "tool", "wrong", "--effect", "read", "--recipe", "cancelled-run"],
+    ["test", "--recipe", "cancelled-run"],
     ["add", "eval", "bad-eval", "--dry-run", "--apply"],
     ["add", "eval", "../outside"],
     ["check", "--format", "json", "--format", "terminal"],
@@ -536,4 +539,14 @@ test("doctor prompts keep errors blocking and exclude untrusted file contents", 
   assert.match(blocked.stdout, /trusted copy/);
   assert.doesNotMatch(blocked.stdout, /0{64}/);
   assert.equal(run(["check", "--fix-prompt"], dest).status, 2);
+});
+
+test("terminal preview preserves the recipe and the apply step suggests running it", async () => {
+  const dest = await project();
+  const args = ["add", "eval", "stop-check", "--recipe", "cancelled-run"];
+  const preview = run([...args, "--dry-run"], dest);
+  assert.match(preview.stdout, /Next  npm run humanmax -- add eval stop-check --recipe cancelled-run/);
+  const added = run(args, dest);
+  assert.match(added.stdout, /Next  npm run humanmax -- test/);
+  assert.doesNotMatch(added.stdout, /Implement evaluate/);
 });

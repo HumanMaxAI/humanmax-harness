@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-16
 
-- Plan runnable examples for a first local evaluation.
+- Add runnable `cancelled-run` and `undeclared-tool` recipes to `humanmax add eval`. Show each test result in the terminal. Keep custom eval stubs UNKNOWN until implemented.
 
 ## [Unreleased] - 2026-12-14
 
