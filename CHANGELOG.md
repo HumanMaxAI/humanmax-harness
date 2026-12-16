@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 2026-12-16
+
+- Plan runnable examples for a first local evaluation.
+
 ## [Unreleased] - 2026-12-14
 
 - Read workspace versions from npm 11 and npm 12 JSON during release preflight. Reject malformed versions before publishing.
