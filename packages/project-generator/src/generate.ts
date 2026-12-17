@@ -8,7 +8,7 @@ import { generatedPackFiles } from "./pack-lock.ts";
 
 export const PREVIEW_TEMPLATE = "tool-agent" as const;
 export const PREVIEW_PROFILE = "base" as const;
-export const GENERATOR_VERSION = "0.3.0";
+export const GENERATOR_VERSION = "0.3.1";
 
 export function defaultCreateOptions() {
   return {
@@ -313,7 +313,7 @@ Run \`npm run humanmax -- test\` and \`npm run humanmax -- generate --check\` to
 ## Keep a changelog
 
 Record changes that users will notice in [CHANGELOG.md](./CHANGELOG.md) under \`## [Unreleased]\`.
-The CLI lists new tool and eval stubs there. Update the entry when you finish the feature.
+The CLI lists new tools and evals there. Update the entry when you finish the feature.
 For other changes, add a short note about what changed and who it affects.
 At release time, rename the heading to the version and date, then add a fresh \`## [Unreleased]\` above it.
 
@@ -330,8 +330,21 @@ Inspect the plan before you rerun the command without \`--dry-run\`.
 For a reversible write tool, use \`--effect reversible-write\`. Choose a project-specific tool identifier.
 Implement the new handler in \`src/tools.ts\`. Its stub throws until connected.
 Use \`createApplication()\` from \`src/index.ts\` to invoke it. Update the generated test when you implement a read.
-Add an eval with \`npm run humanmax -- add eval my-eval\`.
-An added eval needs an \`evaluate()\` implementation. Until then, it reports \`UNKNOWN\` and blocks \`humanmax test\`.
+
+## Run your first evaluation
+
+An evaluation checks a behaviour you expect. Try this in a trusted project.
+
+1. Preview the files with \`npm run humanmax -- add eval stop-check --recipe cancelled-run --dry-run\`.
+2. Create the check with \`npm run humanmax -- add eval stop-check --recipe cancelled-run\`.
+3. Run \`npm run humanmax -- test\`. Look for \`evals/stop-check.eval.ts\` in the results.
+
+This example cancels a run and checks that the next request is denied because of the cancellation.
+Use \`--recipe undeclared-tool\` with another name to check an unknown tool ID on an active run.
+Both examples use a temporary tool ID. A wrong denial reason fails the check. Missing evidence stays UNKNOWN.
+
+For your own behaviour, run \`npm run humanmax -- add eval my-eval\` without a recipe.
+Implement \`evaluate()\` in the new file. Until then, the test command reports \`UNKNOWN\` and exits 1.
 
 ## Try a tool locally
 
@@ -749,7 +762,7 @@ Use the project-pinned \`humanmax\` binary. Do not scrape terminal text.
 
 1. \`humanmax doctor --format json\`
 2. \`humanmax add tool <id> --effect read|reversible-write\` (preview with \`--dry-run\`)
-3. \`humanmax add eval <id>\`
+3. \`humanmax add eval <id> [--recipe undeclared-tool|cancelled-run]\`
 4. \`humanmax upgrade --dry-run --format json\`
 5. \`humanmax generate --check --format json\`
 6. \`humanmax test --format json\`

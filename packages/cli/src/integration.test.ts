@@ -69,4 +69,30 @@ export async function evaluate() {
   const implemented = run(["test"]);
   assert.equal(implemented.summary.pass, 3);
   assert.equal(implemented.summary.unknown, 0);
+  for (const recipe of ["cancelled-run", "undeclared-tool"]) {
+    const args = ["add", "eval", recipe, "--recipe", recipe];
+    const before = await tree(root);
+    const preview = run([...args, "--dry-run"]);
+    assert.deepEqual(await tree(root), before);
+    assert.deepEqual(run(args).results, preview.results);
+    run(args, 2);
+  }
+  const recipes = run(["test"]);
+  assert.equal(recipes.summary.pass, 5);
+  assert.equal(run(["generate", "--check"]).summary.fail, 0);
+  const entry = join(root, "src/index.ts");
+  const original = await readFile(entry, "utf8");
+  // Keep the default fixture intact. Change the exported factory for these two probes.
+  for (const [change, expected] of [["runtime.cancel = () => {};", "FAIL"], ["runtime.events = () => [];", "UNKNOWN"]]) {
+    await writeFile(entry, original.replace("export { createApplication };", `
+export { altered as createApplication };
+function altered() {
+  const runtime = createApplication();
+  ${change}
+  return runtime;
+}`));
+    const result = run(["test"], 1);
+    const cancelled = result.results.find((item: { path?: string }) => item.path === "evals/cancelled-run.eval.ts");
+    assert.equal(cancelled.result, expected);
+  }
 });

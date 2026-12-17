@@ -131,6 +131,10 @@ try {
   assert.match(await readFile(join(moved, "CHANGELOG.md"), "utf8"), /distribution-write/);
   await cli(["test"]);
   await cli(["generate", "--check"]);
+  await cli(["add", "eval", "stop-check", "--recipe", "cancelled-run"]);
+  await cli(["add", "eval", "unknown-tool", "--recipe", "undeclared-tool"]);
+  for (const script of ["build", "typecheck"]) await run(npm, ["run", script], moved);
+  assert.equal((await cli(["test"])).summary.pass, 4);
   await cli(["add", "eval", "distribution"]);
   const incomplete = await cli(["test"], 1);
   assert.equal(incomplete.summary.unknown, 1);

@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 2026-12-17
+
+- Pin the generated CLI and both npm entry points to Preview 0.3.1 for runnable evaluation recipes.
+
+## [Unreleased] - 2026-12-16
+
+- Add runnable `cancelled-run` and `undeclared-tool` recipes to `humanmax add eval`. Show each test result in the terminal. Keep custom eval stubs UNKNOWN until implemented.
+
 ## [Unreleased] - 2026-12-14
 
 - Read workspace versions from npm 11 and npm 12 JSON during release preflight. Reject malformed versions before publishing.

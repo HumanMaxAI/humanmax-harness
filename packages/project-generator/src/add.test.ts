@@ -92,3 +92,12 @@ test("tool and eval plans maintain Unreleased and preserve prior releases", asyn
   generateProject({ destination, name: "demo-agent", apply: true });
   assert.equal(await readFile(path, "utf8"), final);
 });
+
+test("eval recipes record their purpose without claiming a result", async () => {
+  const destination = await generated();
+  const plan = addEval({ destination, id: "stop-check", recipe: "cancelled-run" });
+  assert.match(plan.files[0]!.contents, /runtime.cancel\(run.id\)/);
+  const notes = await readFile(join(destination, "CHANGELOG.md"), "utf8");
+  assert.match(notes, /stop-check.*cancelled-run/);
+  assert.doesNotMatch(notes, /stub|PASS/);
+});

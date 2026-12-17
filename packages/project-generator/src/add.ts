@@ -140,12 +140,47 @@ test("${request.id} uses the application gateway", async () => {
   return planAddition(request, files, `Added a stub for the \`${request.id}\` tool (\`${request.effect}\`).`);
 }
 
-export function addEval(request: AddRequest): GeneratePlan {
+export const EVAL_RECIPES = ["undeclared-tool", "cancelled-run"] as const;
+export type EvalRecipe = typeof EVAL_RECIPES[number];
+
+function recipeSource(recipe: EvalRecipe): string {
+  const cancelled = recipe === "cancelled-run";
+  const reason = cancelled ? "run-cancelled" : "undeclared-tool";
+  return `import { randomUUID } from "node:crypto";
+import type { ResultState } from "@humanmax/contracts";
+import { createApplication } from "../src/index.ts";
+
+export async function evaluate(): Promise<ResultState> {
+  const runtime = createApplication();
+  const run = runtime.startRun({
+    agentId: "default",
+    budgets: { maxSteps: 4, maxToolCalls: 2, timeoutSeconds: 30 },
+  });
+  // Use a fresh ID so this check never targets a business tool.
+  const id = "probe-" + randomUUID();
+  ${cancelled ? "runtime.cancel(run.id);\n  " : ""}const result = await runtime.invokeTool(run.id, id, {});
+  if (result.status !== "denied") return "FAIL";
+  if (!result.reasonCodes?.length) return "UNKNOWN";
+  if (!result.reasonCodes.includes("${reason}")) return "FAIL";
+
+  const events = runtime.events(run.id).filter(event => event.runId === run.id && event.toolId === id);
+  if (events.some(event => event.type === "tool.invoked" || event.type === "tool.completed")) return "FAIL";
+  return events.some(event => event.type === "tool.denied" && event.redacted) ? "PASS" : "UNKNOWN";
+}
+`;
+}
+
+export function addEval(request: AddRequest & { recipe?: EvalRecipe }): GeneratePlan {
   assertIdentifier(request.id);
   const destination = request.destination;
   const path = `evals/${request.id}.eval.ts`;
   if (existsSync(join(destination, path)) && !request.apply) {
     throw new Error(`Eval already exists: ${request.id}`);
+  }
+  if (request.recipe !== undefined) {
+    if (!EVAL_RECIPES.includes(request.recipe)) throw new Error("Unknown eval recipe");
+    return planAddition(request, [file(path, "user-owned", recipeSource(request.recipe))],
+      `Added the \`${request.id}\` eval using the \`${request.recipe}\` recipe.`);
   }
   const contents = `export const ${camelName(request.id).replace(/Tool$/, "Eval")} = {
   id: "${request.id}",

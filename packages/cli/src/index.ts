@@ -10,7 +10,6 @@ import {
   readCanonicalYaml,
   validate,
   type CliResponse,
-  type EffectClass,
   type ResultState,
   YamlParseError,
 } from "@humanmax/contracts";
@@ -63,7 +62,8 @@ Preview commands: ${PREVIEW_CLI_COMMANDS.join(", ")}
   humanmax upgrade --dry-run [--format terminal|json]
   humanmax add tool <id> [--effect <class>] [--dry-run]
     Omit --effect in a terminal for a guided preview. Scripts must specify it.
-  humanmax add eval <id> [--dry-run]
+  humanmax add eval <id> [--recipe undeclared-tool|cancelled-run] [--dry-run]
+    Check an unknown tool or a cancelled run. Omit --recipe for a custom stub.
   humanmax test [--format terminal|json]
   humanmax dev [--tool <id> [--input <json>]] [--format terminal|json]
 
@@ -100,7 +100,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     }
     const root = findProjectRoot(io.cwd);
     assertPackLockSupported(root);
-    const response = await dispatch(command, parsed.rest, flags, root, parsed.effect, parsed.trial);
+    const response = await dispatch(root, parsed);
     print(io, response, format, parsed);
     if (hasPackTrustFailure(response)) {
       return EXIT_CODES.packTrust;
@@ -130,14 +130,8 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
   }
 }
 
-async function dispatch(
-  command: string,
-  rest: string[],
-  flags: Set<string>,
-  root: string,
-  effect: EffectClass | undefined,
-  trial: ReturnType<typeof parseArgs>["trial"],
-): Promise<CliResponse> {
+async function dispatch(root: string, request: ReturnType<typeof parseArgs>): Promise<CliResponse> {
+  const { command, flags, trial } = request;
   if (command === "doctor") {
     return doctor(root, flags.has("--fix-prompt"));
   }
@@ -163,7 +157,7 @@ async function dispatch(
     });
   }
   if (command === "add") {
-    return runAdd(root, rest, flags, effect);
+    return runAdd(root, request);
   }
   if (command === "test") {
     return runProjectTests(root);
@@ -215,12 +209,8 @@ async function dispatch(
   throw usageError(`Unsupported command: ${command}`);
 }
 
-function runAdd(
-  root: string,
-  rest: string[],
-  flags: Set<string>,
-  effect: EffectClass | undefined,
-): CliResponse {
+function runAdd(root: string, parsed: ReturnType<typeof parseArgs>): CliResponse {
+  const { rest, flags, effect, recipe } = parsed;
   const kind = rest[0];
   const id = rest[1];
   if ((kind !== "tool" && kind !== "eval") || !id) {
@@ -236,7 +226,10 @@ function runAdd(
     readProjectFile(root, path);
   }
   if (kind === "eval") {
-    const plan = addEval({ destination: root, id, dryRun: flags.has("--dry-run") });
+    if (recipe && snapshot.generatorLock?.files?.["src/registry.ts"]?.class !== "generated") {
+      throw usageError("Eval recipes need a starter with a generated src/registry.ts. Omit --recipe to write a custom eval.");
+    }
+    const plan = addEval({ destination: root, id, recipe, dryRun: flags.has("--dry-run") });
     return respond("add eval", root, "completed", plan.files);
   }
   if (!effect) {
@@ -379,15 +372,27 @@ function print(io: Io, response: CliResponse, format: OutputFormat, request?: Re
     io.stdout.write(renderDoctor(response, request.flags.has("--fix-prompt")));
     return;
   }
+  if (request?.command === "test") {
+    const lines = ["Project tests and evaluations"];
+    for (const item of response.results as Array<{ runner: string; result: ResultState; path?: string; reason?: string }>) {
+      const label = item.path ? JSON.stringify(item.path).slice(1, -1) : item.runner;
+      lines.push(`  ${item.result.padEnd(18)} ${stripAnsi(label)}`);
+      if (item.reason) lines.push(`    ${item.reason}`);
+      if (item.runner === "npm test" && item.result !== "PASS") lines.push("    Run npm test to see the test output.");
+    }
+    io.stdout.write(lines.join("\n") + "\n");
+    return;
+  }
   if (request?.command === "add" && response.status === "completed") {
     const [kind, id] = request.rest;
     const preview = request.flags.has("--dry-run");
-    const effect = request.effect ? ` --effect ${request.effect}` : "";
-    const next = preview ? `npm run humanmax -- add ${kind} ${id}${effect}`
+    const option = request.effect ? ` --effect ${request.effect}` : request.recipe ? ` --recipe ${request.recipe}` : "";
+    const next = preview ? `npm run humanmax -- add ${kind} ${id}${option}`
       : kind === "tool" ? `npm run humanmax -- dev --tool ${id}`
+      : request.recipe ? "npm run humanmax -- test"
       : `Implement evaluate() in evals/${id}.eval.ts, then run npm run humanmax -- test`;
     io.stdout.write([
-      `${preview ? "Preview · no files written" : "Added"}  ${kind} ${id}${effect}`,
+      `${preview ? "Preview · no files written" : "Added"}  ${kind} ${id}${option}`,
       ...response.results.map(item => {
         const file = item as { path: string; ownership: string };
         const labels: Record<string, string> = {

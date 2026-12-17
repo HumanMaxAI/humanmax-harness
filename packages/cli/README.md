@@ -11,6 +11,8 @@ From a project created by generator 0.1.1, invoke `npm run humanmax -- <command>
 | `dev --tool <id>` | Try a declared tool in a trusted local project. Use synthetic data with `--input`. The trace omits payloads. |
 | `dev` | Validate canonical declarations and tool references, then run the local `runFixture()` entry point in a child process. |
 | `add tool <id> --effect <class> --dry-run` | Preview the generator's change set without writes. |
+| `add eval <id> --recipe cancelled-run` | Check that cancellation blocks a later request. Add `--dry-run` to preview. |
+| `add eval <id> --recipe undeclared-tool` | Check that an unknown tool is denied for the expected reason. |
 | `add eval <id> --dry-run` | Preview a deterministic eval stub without writes. |
 | `add tool …` / `add eval …` | Apply the generator's change set after checking output paths and collisions. `--apply` is also accepted; it never authorizes overwriting an existing component. |
 | `generate --check` | Report Core findings and fail if generation evidence is incomplete or checks are unsatisfied. No files are regenerated. |
