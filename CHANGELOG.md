@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-17
 
-- Prepare Preview 0.3.1 for the evaluation recipes.
+- Pin the generated CLI and both npm entry points to Preview 0.3.1 for runnable evaluation recipes.
 
 ## [Unreleased] - 2026-12-16
 
