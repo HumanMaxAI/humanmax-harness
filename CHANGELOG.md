@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and this proj
 
 ## [Unreleased] - 2026-12-17
 
-- Add a [copyable project starter](./docs/guides/2026-12-17-agent-quickstart.md) for Claude Code and Codex with a local ticket lookup and verification steps.
+- Add a [copyable project starter](./docs/guides/2026-12-17-agent-quickstart.md) for Claude Code and Codex that selects tools and safeguards for each project. Include steps to remove unrelated starter tools and test permissions.
 - Pin the generated CLI and both npm entry points to Preview 0.3.1 for runnable evaluation recipes.
 
 ## [Unreleased] - 2026-12-16
