@@ -166,3 +166,57 @@ test("runtime events redact payloads", async () => {
   assert.equal(serialized.includes("value"), false);
   assert.equal(events.every((event) => event.redacted === true), true);
 });
+
+for (const status of ["review", "denied"] as const) {
+  test(`repeated writes return ${status} without executing the handler`, async () => {
+    const adapter = status === "review"
+      ? new LocalReviewAdapter()
+      : new DenyAllProductionAdapter();
+    const runtime = createRuntime({ adapter });
+    let writes = 0;
+    runtime.registerTool(writeTool(), async () => ({ count: ++writes }));
+    const run = runtime.startRun({
+      agentId: "customer-support-agent",
+      budgets: { maxSteps: 4, maxToolCalls: 2, timeoutSeconds: 30 },
+    });
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const result = await runtime.invokeTool(run.id, "crm-customer-update", { id: "c1" });
+      assert.equal(writes, 0, `attempt ${attempt}`);
+      assert.equal(result.status, status);
+      if (status === "review") {
+        assert.ok(result.reviewRef);
+      } else {
+        assert.ok(result.reasonCodes?.includes("production-enforcement-unconfigured"));
+      }
+    }
+  });
+}
+
+for (const limit of ["maxSteps", "maxToolCalls", "cancel"] as const) {
+  test(`${limit} stops subsequent reads and retries in the same run`, async () => {
+    const runtime = createRuntime({ adapter: new LocalReviewAdapter() });
+    let reads = 0;
+    runtime.registerTool(readTool(), async () => ({ count: ++reads }));
+    const run = runtime.startRun({
+      agentId: "customer-support-agent",
+      budgets: {
+        maxSteps: limit === "maxSteps" ? 1 : 4,
+        maxToolCalls: limit === "maxToolCalls" ? 1 : 4,
+        timeoutSeconds: 30,
+      },
+    });
+    const read = () => runtime.invokeTool(run.id, "knowledge-read", { query: "policy" });
+    assert.equal((await read()).status, "ok");
+    assert.equal(reads, 1);
+    if (limit === "cancel") runtime.cancel(run.id);
+
+    const reason = limit === "cancel" ? "run-cancelled" : "budget-exhausted";
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const result = await read();
+      assert.equal(reads, 1, `attempt ${attempt}`);
+      assert.equal(result.status, "denied");
+      assert.ok(result.reasonCodes?.includes(reason));
+    }
+  });
+}

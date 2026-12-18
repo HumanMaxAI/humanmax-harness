@@ -27,7 +27,7 @@ Replace the starter example completely. Remove unrelated knowledge-read and refu
 
 6. Review the replacement diff. Remove receipts only for deleted starter tools. For reviewed changed files, preserve ownership classes and update their digest using sha256: plus the SHA-256 hex of the exact file bytes. Keep both README markers. Its managedDigest covers only the exact text between <!-- humanmax:start --> and <!-- humanmax:end --> including whitespace. Preserve all other entries, packs and dependency locks. Apply only the reviewed changes. Never refresh digests to silence a failure.
 
-7. Test successful and invalid input, missing data and a forbidden action through the application. For a read-only app, prove an undeclared change returns denied. For each reversible write, prove the result is review and the handler never runs. Keep these checks in tests and relevant evals. Search project files, including .humanmax, for unrelated starter examples. Confirm the registered tools and agent permissions match my request.
+7. Before running each scenario, record the expected result and handler call count. Count actual calls in local tests. Test successful and invalid input, missing data and a forbidden action through the application. For a read-only app, prove an undeclared change returns denied. For each reversible write, prove the result is review and the handler never runs. Repeat each blocked request in the same run with enough budget for both attempts. Verify the same status and reason or a review reference on each attempt. Assert zero calls to the blocked handler after each attempt. Keep these checks in tests and relevant evals. Search project files, including .humanmax, for unrelated starter examples. Confirm the registered tools and agent permissions match my request.
 
 8. Run npm run build, npm run typecheck, npm test and npm start -- --json. Then run:
    npm run --silent humanmax -- doctor --format json
@@ -35,7 +35,7 @@ Replace the starter example completely. Remove unrelated knowledge-read and refu
    npm run --silent humanmax -- generate --check --format json
    npm run --silent humanmax -- check --format json
 
-Fix problems in your changes and rerun the checks. Never invent owners or approvals. Preserve FAIL, UNKNOWN and NEEDS_HUMAN_REVIEW. Show the folder path, how to run the app, actual sample output, allowed and blocked actions, test results and remaining limits.
+Fix problems in your changes and rerun the checks. Never invent owners or approvals. Preserve FAIL, UNKNOWN and NEEDS_HUMAN_REVIEW. Show the folder path, how to run the app, actual sample output, allowed and blocked actions, test results and remaining limits. For each scenario, show expected and observed results and call counts. Mark missing evidence UNKNOWN. Do not include payloads or secrets in the scenario report.
 ```
 
 ## Try another idea
