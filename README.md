@@ -8,6 +8,10 @@ This repository is in **Preview**. The packages generate TypeScript `tool-agent`
 
 The generated project is the product. This monorepo builds the generator, Runtime Harness, contracts, CLI, rules, and Agent Skill. These components keep generated projects conformant.
 
+## Start with Claude Code or Codex
+
+[Copy the project starter prompt](./docs/guides/2026-12-17-agent-quickstart.md) into your coding assistant. Describe your workflow on the first line, or try the stock lookup. The assistant replaces the starter example with tools for your project. It tests what users can do and which actions the app must block. Use Node.js 26 or later. The sample needs no API key.
+
 ## Documentation
 
 | Kind | Path |

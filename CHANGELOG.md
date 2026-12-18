@@ -4,8 +4,14 @@ All notable changes to this project are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 2026-12-18
+
+- Test repeated writes under both gateway adapters and read retries after cancellation or budget exhaustion.
+- Ask coding assistants to compare expected and observed results and handler calls in the project starter.
+
 ## [Unreleased] - 2026-12-17
 
+- Add a [copyable project starter](./docs/guides/2026-12-17-agent-quickstart.md) for Claude Code and Codex that selects tools and safeguards for each project. Include steps to remove unrelated starter tools and test permissions.
 - Pin the generated CLI and both npm entry points to Preview 0.3.1 for runnable evaluation recipes.
 
 ## [Unreleased] - 2026-12-16
